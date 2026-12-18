@@ -99,14 +99,15 @@ async function initialize(message){
   onRoundComplete(...args){flush(true);send({type:'callback',method:'onRoundComplete',args:wire(args)});},
  },{get(target,method){if(method in target)return target[method];return(...args)=>send({type:'callback',method,args:wire(args)});}});
  // Cache renderer selection before handing out the single transferred canvas.
- core.e();
+ const __aimGpu=core.e();
+ if(__aimGpu?.tier){globalThis.__aimGpuTier=__aimGpu.tier;send({type:'callback',method:'onWorkerGpuTier',args:[__aimGpu.tier]});}
  // The native Windows low-latency path requests a desynchronized canvas and
  // manually blits its persistent framebuffer. On 2026-11-02 Chromium declined
  // desynchronized for this transferred worker canvas, so it was forced off here.
  // 2026-11-11: the player's Low-latency setting is honored again so on/off can be
  // compared in play. What the canvas actually got is reported as __aimWorkerLowLatency.
  /* native-render-v1: Godot draws the round when the Native launcher is used (native-link.mjs). Created before the game: __workerCreateGame builds the viewport (and wraps its renderer) synchronously */if(globalThis.__aimNativeRenderOn===true&&!globalThis.__aimNativeLink)globalThis.__aimNativeLink=createNativeLink({phase:()=>settings?.phase?.current,scheduler:()=>globalThis.__aimWorkerScheduler,notify:state=>send({type:'native-display',state}),highlight:()=>core?.__aimEnemyHighlightUniforms,mouseRead:()=>mouseRing?Atomics.load(mouseRing.idx,1):-1});
- instance=native.__workerCreateGame(dom.host,settings,callbacks,{buildAudio:()=>audio,buildViewport:(host,doc,options)=>{dom.arm();const built=core.f(host,doc,options);try{const gl=built.renderer?.getContext?.(),a=gl?.getContextAttributes?.();globalThis.__aimWorkerLowLatency={requested:options?.lowLatency===true,desynchronized:a?.desynchronized===true,antialias:a?.antialias===true};send({type:'callback',method:'onWorkerLowLatency',args:[globalThis.__aimWorkerLowLatency]});console.log('[worker] low latency',JSON.stringify(globalThis.__aimWorkerLowLatency))}catch{}viewport=attachMapInstanceVisibility(attachCorrodeRangeVisibility(attachMapSectionVisibility(built)));/* native-render-v1 */globalThis.__aimNativeLink?.wrap(viewport);attachGpuFenceRecovery(viewport,{enabled:()=>globalThis.__aimWorkerScheduler?.paced===true&&settings.phase.current==='running'&&!document.hidden,frameMs:()=>globalThis.__aimWorkerScheduler.displayIntervalMs});return viewport}});
+ instance=native.__workerCreateGame(dom.host,settings,callbacks,{buildAudio:()=>audio,buildViewport:(host,doc,options)=>{dom.arm();const built=core.f(host,doc,options);if(globalThis.__aimGpuTier&&globalThis.__aimGpuTier!==__aimGpu?.tier)send({type:'callback',method:'onWorkerGpuTier',args:[globalThis.__aimGpuTier]});try{const gl=built.renderer?.getContext?.(),a=gl?.getContextAttributes?.();globalThis.__aimWorkerLowLatency={requested:options?.lowLatency===true,desynchronized:a?.desynchronized===true,antialias:a?.antialias===true};send({type:'callback',method:'onWorkerLowLatency',args:[globalThis.__aimWorkerLowLatency]});console.log('[worker] low latency',JSON.stringify(globalThis.__aimWorkerLowLatency))}catch{}viewport=attachMapInstanceVisibility(attachCorrodeRangeVisibility(attachMapSectionVisibility(built)));/* native-render-v1 */globalThis.__aimNativeLink?.wrap(viewport);attachGpuFenceRecovery(viewport,{enabled:()=>globalThis.__aimWorkerScheduler?.paced===true&&settings.phase.current==='running'&&!document.hidden,frameMs:()=>globalThis.__aimWorkerScheduler.displayIntervalMs});return viewport}});
  instance.setOpening=value=>{opening=value??[]};
  globalThis.__aimRenderComplete=(at,running)=>{globalThis.__aimNativeLink?.frameEnd();healthFrames++;frameTimes.push({at:performance.timeOrigin+at,running});dom.commitFX();flush();};
  globalThis.__aimRenderStop=()=>send({type:'batch',refs:{},frames:[{at:Date.now(),running:false}]});
@@ -122,7 +123,7 @@ async function command(message){
   let value;
   if(method==='setOpening'){instance.setOpening(args[0]);
   }else if(method==='loadScene'){
-   const [doc,opening]=args;instance.setOpening(opening);if(doc.environment.map)await core.gu.loadMapCollision(doc.environment.map);value=instance.engine.loadScene(doc);
+   const [doc,opening]=args;instance.setOpening(opening);if(doc.environment.map)await Promise.all([core.gu.loadMapCollision(doc.environment.map),core.gu.loadMapLighting(doc.environment.map).catch(()=>{})]);value=instance.engine.loadScene(doc);
   }else if(method==='prepareScenario'||method==='prepareResume'){
    value=await instance.engine[method](activeCommand.report,controller.signal);
   }else value=await instance.engine[method](...args);

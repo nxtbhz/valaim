@@ -13,6 +13,24 @@
  const potatoKey='aim-potato-v1',potatoPrevKey='aim-potato-prev-v1',potatoByPresetKey='aim-potato-by-preset-v1',cullKey='aim-map-culling-v1',uiKey='es-ui-mode';
  const lsGet=key=>{try{return localStorage.getItem(key)}catch{return null}},lsSet=(key,value)=>{try{value==null?localStorage.removeItem(key):localStorage.setItem(key,value)}catch{}};
  const potatoIsOn=()=>lsGet(potatoKey)==='on';
+ const gpuTierKey='aim-gpu-tier-v1';
+ const gpuHighIgpus=[/radeon(\(tm\))? (66|68|76|78|86|88|89)0m\b/i,/radeon(\(tm\))? 80[4-6]0s\b/i];
+ const gpuLowList=[/swiftshader|llvmpipe|softpipe|basic render|microsoft basic/i,/\bintel\b(?!.*\barc\b)/i,/radeon(\(tm\))? graphics|vega \d+ graphics|radeon(\(tm\))? r[2-7] graphics/i,/geforce mx\s?\d/i,/\b(mali|adreno|powervr|videocore)\b/i,/radeon(\(tm\))? \d{3}m\b/i];
+ let refreshAA=null;
+ addEventListener('aim-gpu-tier-change',()=>{refreshAA?.();});
+ function detectGpuTier(){
+  if(window.__aimGpuTier==='low'||window.__aimGpuTier==='high')return window.__aimGpuTier;
+  try{const cached=sessionStorage.getItem(gpuTierKey);if(cached==='low'||cached==='high'){window.__aimGpuTier=cached;return cached;}}catch{}
+  let renderer='';
+  try{
+   const c=document.createElement('canvas'),gl=c.getContext('webgl2',{powerPreference:'high-performance'})??c.getContext('webgl',{powerPreference:'high-performance'});
+   if(gl){const ext=gl.getExtension('WEBGL_debug_renderer_info'),val=gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER);if(typeof val==='string')renderer=val;gl.getExtension('WEBGL_lose_context')?.loseContext();}
+  }catch{}
+  const tier=gpuHighIgpus.some(r=>r.test(renderer))?'high':gpuLowList.some(r=>r.test(renderer))?'low':'high';
+  window.__aimGpuTier=tier;
+  try{sessionStorage.setItem(gpuTierKey,tier)}catch{}
+  return tier;
+ }
  // map-merge-test-v1 (24 Nov 2026): temporary test switch, Ctrl+Shift+M toggles 'aim-map-merge-v1' (normal / wide map
  // batches, site/local/map-performance-detail.mjs). Restart the game so the map is built again. No menu entry yet.
  addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.shiftKey&&e.code==='KeyM')||e.repeat||window.aimDesktop?.installed)return;e.preventDefault();
@@ -76,8 +94,9 @@
   const antiAliasingRow=document.createElement('div');antiAliasingRow.className='hall-field hall-choice';antiAliasingRow.dataset.setting='antiAliasing';
   antiAliasingRow.innerHTML='<span class="hall-field-text"><b>Anti-aliasing</b><small>Smooth 3D edges. Restart the game after changing.</small></span><div class="hall-choice-options" role="radiogroup" aria-label="Anti-aliasing"></div>';
   const antiAliasingKey='aim-anti-aliasing-v1';
-  const readAntiAliasing=()=>{try{const saved=localStorage.getItem(antiAliasingKey);return ['smaa','msaa','off'].includes(saved)?saved:'smaa';}catch{return 'smaa';}};
+  const readAntiAliasing=()=>{const fb=detectGpuTier()==='low'?'off':'smaa';try{const saved=localStorage.getItem(antiAliasingKey);return ['smaa','msaa','off'].includes(saved)?saved:fb;}catch{return fb;}};
   function renderAntiAliasing(){const savedMode=potatoIsOn()?'off':readAntiAliasing();for(const button of antiAliasingRow.querySelectorAll('button')){const isActive=button.dataset.aa===savedMode;button.classList.toggle('is-active',isActive);button.setAttribute('aria-checked',String(isActive));}}
+  refreshAA=()=>{if(antiAliasingRow.isConnected)renderAntiAliasing();};
   for(const [aaMode,label]of [['smaa','SMAA'],['msaa','MSAA'],['off','Off']]){const button=document.createElement('button');button.type='button';button.role='radio';button.textContent=label;button.dataset.aa=aaMode;button.onclick=()=>{try{localStorage.setItem(antiAliasingKey,aaMode);}catch{}renderAntiAliasing();};antiAliasingRow.lastElementChild.append(button);}
   for(const element of [antiAliasingRow,...antiAliasingRow.querySelectorAll('*')])for(const attr of scopeAttributes)element.setAttribute(attr,'');renderAntiAliasing();
   const frameMeterRow=document.createElement('div');frameMeterRow.className='hall-field hall-choice aim-meter-choice';frameMeterRow.dataset.setting='frameMeter';

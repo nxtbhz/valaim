@@ -1,3 +1,4 @@
+globalThis.__aimWorkerMode=true;
 // Map culling (Settings > Video): saved as 'aim-map-culling-v1', on unless set to 'off'.
 const __aimWantCulling=()=>{try{return localStorage.getItem('aim-map-culling-v1')!=='off'}catch{return true}};
 // Method: 'ranges' (default) uses the range method where the map and graphics card support it (Corrode, Haven),
@@ -111,7 +112,7 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
   // Studio copycat recording (copycat-jett-v1): the game records in the worker; keep the same
   // window.__aimStudioTake the page-side studio-launch.js reads when you leave the recording.
   if(m.type==='studio-take'){let t=window.__aimStudioTake;if(m.reset||!t||t.scene!==m.scene)t=window.__aimStudioTake={scene:m.scene,dt:m.dt,ticks:[],smokes:{},last:0};for(let i=0;i+1<m.rows.length;i+=2)t.ticks[m.rows[i]]=m.rows[i+1];for(let i=0;i+1<(m.smokes?.length??0);i+=2){if(m.smokes[i+1])t.smokes[m.smokes[i]]=m.smokes[i+1];else delete t.smokes[m.smokes[i]];}t.last=m.last;return;}
-  if(m.type==='callback'){if(m.method==='onPhaseChange'){dirtyInputs.delete('phase');inboundPhase=true;try{settings.phase.current=m.args[0];}finally{inboundPhase=false;}progressRecovery.phase(m.args[0]);}if(m.method==='onRoundComplete')replay=m.replay??null;if(m.method==='onWorkerLowLatency')globalThis.__aimWorkerLowLatency=m.args[0];callbacks[m.method]?.(...m.args);return;}
+  if(m.type==='callback'){if(m.method==='onPhaseChange'){dirtyInputs.delete('phase');inboundPhase=true;try{settings.phase.current=m.args[0];}finally{inboundPhase=false;}progressRecovery.phase(m.args[0]);}if(m.method==='onRoundComplete')replay=m.replay??null;if(m.method==='onWorkerLowLatency')globalThis.__aimWorkerLowLatency=m.args[0];if(m.method==='onWorkerGpuTier'&&m.args[0]){window.__aimGpuTier=m.args[0];try{sessionStorage.setItem('aim-gpu-tier-v1',m.args[0])}catch{}window.dispatchEvent(new CustomEvent('aim-gpu-tier-change',{detail:m.args[0]}));}callbacks[m.method]?.(...m.args);return;}
   if(m.type==='progress'){pending.get(m.id)?.report?.(...m.args);return;}
   if(m.type==='audio-batch'){for(const call of m.calls)audioCall(call).catch(e=>console.warn('Worker audio',e));return;}
   if(m.type==='audio'||m.type==='audio-request'){try{const value=await audioCall(m);if(m.type==='audio-request')send({type:'host-reply',id:m.id,value:typeof value==='boolean'?value:null});}catch(e){if(m.type==='audio-request')send({type:'host-reply',id:m.id,error:{name:e.name,message:e.message}});else console.warn('Worker audio',e)}return;}

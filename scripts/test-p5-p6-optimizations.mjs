@@ -204,4 +204,15 @@ test('P5/P6: worker-test-main.cjs runtime patch anchors stay intact across bundl
   assert.equal(br.split("pointerEvents:'none'});host.appendChild(badge);").length, 2);
   assert.equal(br.split("on(window,'keydown',e=>{if(e.code!=='F8'").length, 2);
   assert.equal(br.split("on(window,'keydown',e=>{if(e.code!=='F9'").length, 2);
+
+  // P6: WorkshopMapLoad skips duplicate main-thread map load in worker mode
+  for (const dir of ['app/site/_assets/r20261021-1/next/js', 'app/site/next/js']) {
+    const ch = fs.readFileSync(path.join(ROOT, dir, 'ChJ6FlD4.js'), 'utf8');
+    assert.ok(ch.includes('const __aimW=globalThis.__aimWorkerMode===!0||globalThis.__aimDrillPreparation?.engine?.__aimIsWorker===!0;'), `${dir}/ChJ6FlD4.js must skip main-thread loadMapCollision in E() when in worker mode`);
+    assert.ok(ch.includes('v.value.mapId&&globalThis.__aimWorkerMode!==!0&&!globalThis.__aimDrillPreparation?.engine?.__aimIsWorker'), `${dir}/ChJ6FlD4.js must skip main-thread loadMapCollision in I() when in worker mode`);
+  }
+  const wtm = fs.readFileSync(path.join(ROOT, 'app/worker-test-main.cjs'), 'utf8');
+  assert.ok(wtm.includes('globalThis.__aimWorkerMode=true;'), 'worker-test-main.cjs must set __aimWorkerMode on ChJ6FlD4.js');
+  const wge = fs.readFileSync(path.join(ROOT, 'app/site/local/worker-game-entry.mjs'), 'utf8');
+  assert.ok(wge.includes('core.gu.loadMapLighting(doc.environment.map)'), 'worker-game-entry.mjs must load map lighting in worker loadScene');
 });

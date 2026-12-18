@@ -4,9 +4,9 @@ import {gameClock} from './recording-clock.mjs';
 const nativeOf=new WeakMap();
 const unwrap=value=>nativeOf.get(value)??value;
 export function wrapRecordingContext(context,clock=gameClock){
- let realAnchor=context.currentTime,gameAnchor=realAnchor,rate=clock.rate;
- const now=()=>gameAnchor+(context.currentTime-realAnchor)*rate;
- const realTime=game=>context.currentTime+Math.max(0,game-now())/rate;
+ let realAnchor=context.currentTime,gameAnchor=realAnchor,rate=clock.rate,scaled=rate!==1;
+ const now=()=>scaled?gameAnchor+(context.currentTime-realAnchor)*rate:context.currentTime;
+ const realTime=game=>scaled?context.currentTime+Math.max(0,game-now())/rate:game;
  const params=new Set(),sources=new Set(),timers=new Set(),nodes=new WeakMap();
  const defer=(at,callback)=>{const job={at,callback,id:null};timers.add(job);arm(job);return()=>{clearTimeout(job.id);timers.delete(job)}};
  function arm(job){clearTimeout(job.id);job.id=setTimeout(()=>{if(job.at>now()+.0001){arm(job);return}timers.delete(job);job.callback()},Math.max(0,(job.at-now())/rate*1000))}
@@ -45,8 +45,30 @@ export function wrapRecordingContext(context,clock=gameClock){
    if(key==='context')return api;
    if(key==='connect')return(destination,...args)=>{for(const p of owned)params.add(p);const result=target.connect(unwrap(destination),...args);return result===unwrap(destination)?destination:result};
    if(key==='disconnect')return(...args)=>{target.disconnect(...args.map(unwrap));if(!args.length)for(const p of owned)params.delete(p)};
-   if(source&&key==='start')return(at=0,offset=0,duration)=>{if(started)throw new DOMException('Source already started','InvalidStateError');started=true;const begin=()=>{if(ended)return;if('buffer'in target){target.start(0,offset);if(duration!==undefined)stopCancel=defer(now()+duration,()=>target.stop())}else target.start()};if(at<=now())begin();else startCancel=defer(at,begin)};
-   if(source&&key==='stop')return(at=0)=>{stopCancel?.();const stop=()=>{ended=true;startCancel?.();try{target.stop()}catch{};for(const s of owned)params.delete(s);sources.delete(raw)};if(at<=now())stop();else stopCancel=defer(at,stop)};
+   if(source&&key==='start')return(at=0,offset=0,duration)=>{
+    if(started)throw new DOMException('Source already started','InvalidStateError');
+    started=true;
+    // Use native hardware Web Audio scheduling at real-time speed (zero setTimeout jitter).
+    if(rate===1){
+     const when=at<=now()?0:realTime(at);
+     if('buffer'in target){duration!==undefined?target.start(when,offset,duration):target.start(when,offset)}
+     else target.start(when);
+     return;
+    }
+    const begin=()=>{if(ended)return;if('buffer'in target){target.start(0,offset);if(duration!==undefined)stopCancel=defer(now()+duration,()=>target.stop())}else target.start()};
+    if(at<=now())begin();else startCancel=defer(at,begin);
+   };
+   if(source&&key==='stop')return(at=0)=>{
+    stopCancel?.();
+    if(rate===1&&!startCancel){
+     ended=true;
+     try{target.stop(at<=now()?0:realTime(at))}catch{}
+     for(const s of owned)params.delete(s);sources.delete(raw);
+     return;
+    }
+    const stop=()=>{ended=true;startCancel?.();try{target.stop()}catch{};for(const s of owned)params.delete(s);sources.delete(raw)};
+    if(at<=now())stop();else stopCancel=defer(at,stop);
+   };
    const v=Reflect.get(target,key,target);
    if(v&&typeof v.setValueAtTime==='function'){
     if(!cache.has(key)){const item=param(v,key);cache.set(key,item.proxy);owned.push(item.state)}return cache.get(key);
@@ -64,10 +86,13 @@ export function wrapRecordingContext(context,clock=gameClock){
   if(key==='close')return async()=>{unsubscribe();for(const t of timers)clearTimeout(t.id);timers.clear();params.clear();sources.clear();return target.close()};
   const value=Reflect.get(target,key,target);
   if(typeof value!=='function')return value;
+  // Fast path: while recording clock has stayed at real-time 1x, return native AudioNodes directly
+  // without per-node / per-AudioParam Proxy allocation or setTimeout jitter.
+  if(!scaled)return(...args)=>value.apply(target,args);
   return(...args)=>{const result=value.apply(target,args.map(unwrap));return result&&typeof result.connect==='function'?node(result):result};
  }});
  nativeOf.set(api,context);
- const unsubscribe=clock.subscribe(()=>{const game=now();realAnchor=context.currentTime;gameAnchor=game;rate=clock.rate;for(const p of params)p.rebuild();for(const t of timers)arm(t)});
+ const unsubscribe=clock.subscribe(()=>{const game=now();realAnchor=context.currentTime;gameAnchor=game;rate=clock.rate;if(rate!==1)scaled=true;for(const p of params)p.rebuild();for(const t of timers)arm(t)});
  return api;
 }
 export function installRecordingAudio(){

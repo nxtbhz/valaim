@@ -43,12 +43,21 @@
   function play(ctx, destination, gain = 1) {
     const buffer = choice() === "custom" && custom ? custom : porphyr;
     if (!buffer) { loadPorphyr(); return true; }
-    const source = ctx.createBufferSource(), level = ctx.createGain(), t = ctx.currentTime;
+    const source = ctx.createBufferSource(), t = ctx.currentTime;
     source.buffer = buffer;
+    const needsCut = buffer.duration > MAX_SECONDS;
+    if (!needsCut && gain === 1) {
+      source.connect(destination);
+      source.onended = () => { try { source.disconnect(); } catch {} };
+      source.start(t);
+      return true;
+    }
+    const level = ctx.createGain();
     level.gain.value = gain;
     source.connect(level).connect(destination);
+    source.onended = () => { try { source.disconnect(); } catch {} try { level.disconnect(); } catch {} };
     source.start(t);
-    if (buffer.duration > MAX_SECONDS) {
+    if (needsCut) {
       level.gain.setValueAtTime(gain, t + MAX_SECONDS - 0.08);
       level.gain.linearRampToValueAtTime(0, t + MAX_SECONDS);
       source.stop(t + MAX_SECONDS);

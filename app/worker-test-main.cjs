@@ -78,6 +78,10 @@ function patchWorkerAsset(file,value){
  if(/site[\\/]aim-ui[\\/]scenario-loading\.mjs$/.test(file)){
   let s=value.toString('utf8');const anchor='export function runScenarioLoading(prepare, workshop = null) {';assert.equal(s.split(anchor).length,2);s=s.replace(anchor,anchor+'\n  if(globalThis.__aimWorkerThread)return globalThis.__aimWorkerRunLoading(prepare,workshop);');value=Buffer.from(s);
  }
+ if(/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]ChJ6FlD4\.js$/.test(file)){
+  const s=value.toString('utf8');
+  value=Buffer.from('globalThis.__aimWorkerMode=true;\n'+s);
+ }
  if(/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]OkAdunfX\.js$/.test(file)){
   let s=value.toString('utf8');
   const anchor='function Jy(e,t,n,s={}){';assert.equal(s.split(anchor).length,2);

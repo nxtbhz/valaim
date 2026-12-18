@@ -74,7 +74,7 @@ void main() {
 }`;
 
 export function createAyakashiFinisher() {
-  const loader = new TextureLoader(), packs = new Map();
+  const loader = new TextureLoader(), packs = new Map(), warmed = new Set();
   let run = null, grab = null;
 
   // cards show images upright (flipY); the mask's glTF UVs don't flip, and its mirrored half needs repeat
@@ -197,9 +197,53 @@ export function createAyakashiFinisher() {
     run = null;
   }
 
+  async function prewarm(stem, renderer, camera) {
+    if (!stem || !renderer || !camera) return false;
+    if (warmed.has(stem)) return true;
+    const pack = await loadPack(stem);
+    if (!pack) return false;
+    if (typeof renderer.initTexture === 'function') {
+      for (const v of Object.values(pack.tex ?? {})) {
+        if (Array.isArray(v)) for (const t of v) t && renderer.initTexture(t);
+        else v && renderer.initTexture(v);
+      }
+    }
+    const warmScene = new Scene();
+    const { data, tex } = pack;
+    const cardNorm = card(tex.soft, { order: 1 });
+    const cardAdd = card(tex.soft, { additive: true, order: 2 });
+    const moon = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
+      vertexShader: CARD_VERTEX, fragmentShader: MOON_FRAGMENT, transparent: true, depthWrite: false,
+      uniforms: { uDisc: { value: tex.disc }, uRing: { value: tex.ring }, uDark: { value: new Color() }, uLight: { value: new Color() }, uGlow: { value: new Color() }, uAlpha: { value: 0 } }
+    }));
+    const mask = new Mesh(pack.maskGeometry, new ShaderMaterial({
+      vertexShader: MASK_VERTEX, fragmentShader: MASK_FRAGMENT, transparent: true,
+      uniforms: { uDF: { value: tex.df }, uMRS: { value: tex.mrs }, uBody: { value: new Color() }, uAccent: { value: new Color() }, uRim: { value: new Color() }, uAlpha: { value: 0 } }
+    }));
+    const grade = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+      vertexShader: SCREEN_VERTEX, fragmentShader: GRADE_FRAGMENT, depthTest: false, depthWrite: false, blending: NoBlending,
+      uniforms: { uGrab: { value: tex.soft }, uHasGrab: { value: 1 }, uAmount: { value: 0 } }
+    }));
+    warmScene.add(cardNorm, cardAdd, moon, mask, grade);
+    try {
+      if (typeof renderer.compileAsync === 'function') await renderer.compileAsync(warmScene, camera);
+      else if (typeof renderer.compile === 'function') renderer.compile(warmScene, camera);
+      warmed.add(stem);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      for (const m of [cardNorm, cardAdd, moon, mask, grade]) {
+        if (m.geometry !== pack.maskGeometry) m.geometry.dispose();
+        m.material.dispose();
+      }
+    }
+  }
+
   return {
     get active() { return !!run; },
     get scene() { return run?.overlay ?? null; }, // inspection (tests)
+    prewarm,
     // victim: feet position (game metres); killer: the camera position. Resolves once the effect is set up.
     async start(stem, victim, killer) {
       stop();
@@ -257,6 +301,7 @@ export function createAyakashiFinisher() {
         }).catch(() => {});
       }
       packs.clear();
+      warmed.clear();
     }
   };
 }

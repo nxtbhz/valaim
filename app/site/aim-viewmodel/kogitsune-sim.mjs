@@ -13,7 +13,7 @@ import {
   DepthTexture, MeshBasicMaterial, Scene, SkinnedMesh, WebGLRenderTarget
 } from '/local/three.mjs';
 
-const DT = 1 / 60, WARMUP = 2, MAX_STEPS = 900;
+const DT = 1 / 60, WARMUP = 2, MAX_STEPS = 120;
 
 // Distribution value: {c} constant, {r: [lo, hi]} per-particle random, {k: 33 samples over 0..1, kHi?} curve. R = randoms.
 const OUT = [0, 0, 0];

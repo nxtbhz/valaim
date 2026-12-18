@@ -68,14 +68,19 @@ export function createWallSpray(T, stage, getMap, isRunning) {
   }
   loadArtwork(); // ready before the first press
 
-  // Build the map index in the background as soon as a map is up, under 2 ms at a time so it never
-  // shows up as a hitch, so the first press is as quick as the rest. A press before it finishes walks the map.
+  // Build the map index lazily and cache per map in a WeakMap so round restarts never rebuild it
+  // and no background timer ticks during gameplay. If the player sprays before indexing finishes,
+  // nearbyMeshes() falls back to bounding-sphere filtering on only the nearby meshes.
+  const mapGridCache = new WeakMap();
   let warmedMap = null, warmTimer = 0, pending = null;
   function warm() {
     warmTimer = 0;
     if (disposed) return;
     const map = getMap();
-    if (map && map !== warmedMap) {
+    if (!map) { pending = null; return; }
+    const cached = mapGridCache.get(map);
+    if (cached) { grid = cached; warmedMap = map; pending = null; return; }
+    if (map !== warmedMap) {
       warmedMap = map;
       grid = null;
       const todo = [];
@@ -88,6 +93,7 @@ export function createWallSpray(T, stage, getMap, isRunning) {
     }
     if (pending && pending.map !== map) pending = null;
     if (pending) {
+      if (isRunning()) return; // never slice-build during active gameplay frames
       const until = performance.now() + 2, instance = new Matrix4(), world = new Matrix4(), centre = new Vector3();
       while (pending.at < pending.todo.length && performance.now() < until) {
         const object = pending.todo[pending.at], i = pending.todo[pending.at + 1];
@@ -107,11 +113,23 @@ export function createWallSpray(T, stage, getMap, isRunning) {
             list.push(entry);
           }
       }
-      if (pending.at >= pending.todo.length) { grid = pending; pending = null; }
+      if (pending.at >= pending.todo.length) {
+        grid = pending;
+        mapGridCache.set(map, grid);
+        pending = null;
+      } else {
+        warmTimer = setTimeout(warm, 16);
+      }
     }
-    warmTimer = setTimeout(warm, pending ? 16 : 250);
   }
-  warmTimer = setTimeout(warm, 250);
+  function scheduleWarm() {
+    if (disposed || warmTimer) return;
+    const map = getMap();
+    if (!map) return;
+    const cached = mapGridCache.get(map);
+    if (cached) { grid = cached; warmedMap = map; pending = null; return; }
+    warmTimer = setTimeout(warm, 16);
+  }
 
   // One-time index per geometry: triangle vertex positions + a bounding box per chunk of 128 triangles.
   function indexOf(geometry) {
@@ -170,18 +188,19 @@ export function createWallSpray(T, stage, getMap, isRunning) {
   const sphereCentre = new Vector3();
   function nearbyMeshes(map, point, radius) {
     const found = [];
-    if (grid?.map === map) {
-      const stamp = ++grid.stamp;
+    const activeGrid = grid?.map === map ? grid : (grid = mapGridCache.get(map) ?? null);
+    if (activeGrid?.map === map) {
+      const stamp = ++activeGrid.stamp;
       const take = entry => {
         if (entry.seen === stamp) return;
         entry.seen = stamp;
         const dx = entry.x - point.x, dy = entry.y - point.y, dz = entry.z - point.z, reach = entry.r + radius;
         if (dx * dx + dy * dy + dz * dz <= reach * reach && shown(entry.object, map)) found.push(entry);
       };
-      for (const entry of grid.big) take(entry);
+      for (const entry of activeGrid.big) take(entry);
       for (let cx = Math.floor((point.x - radius) / CELL); cx <= Math.floor((point.x + radius) / CELL); cx++)
         for (let cz = Math.floor((point.z - radius) / CELL); cz <= Math.floor((point.z + radius) / CELL); cz++)
-          for (const entry of grid.cells.get(cx * 65536 + cz) ?? []) take(entry);
+          for (const entry of activeGrid.cells.get(cx * 65536 + cz) ?? []) take(entry);
       return found;
     }
     // map not gridded yet (first second after it loads): walk it
@@ -385,9 +404,13 @@ export function createWallSpray(T, stage, getMap, isRunning) {
   return {
     place,
     clear,
+    warm: scheduleWarm,
+    hasCachedGrid(map = getMap()) { return !!(map && mapGridCache.has(map)); },
     dispose() {
       disposed = true;
       clearTimeout(warmTimer);
+      warmTimer = 0;
+      pending = null;
       clear();
       material?.dispose();
       artwork?.dispose();

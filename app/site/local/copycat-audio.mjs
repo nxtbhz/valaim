@@ -109,7 +109,7 @@ export function playCopycatSounds(a, list, cam, levels) {
     const buf = B.ready[s.s]; if (!buf || voices >= 16) continue;
     const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = .97 + Math.random() * .06;
     const g = ctx.createGain(); g.gain.value = level(s.s) * Math.max(0, Math.min(1, s.g)) * Math.min(1.5, master);
-    const pn = ctx.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'linear'; pn.rolloffFactor = 0; pn.refDistance = 1; pn.maxDistance = 1e4;
+    const pn = ctx.createPanner(); pn.panningModel = 'equalpower'; pn.distanceModel = 'linear'; pn.rolloffFactor = 0; pn.refDistance = 1; pn.maxDistance = 1e4;
     if (pn.positionX) { pn.positionX.value = s.x; pn.positionY.value = s.y; pn.positionZ.value = s.z; } else pn.setPosition(s.x, s.y, s.z);
     src.connect(g).connect(pn).connect(a.master); voices++;
     src.onended = () => { voices--; g.disconnect(); pn.disconnect(); }; src.start();
