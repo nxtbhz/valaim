@@ -24,3 +24,7 @@ Desktop.ini
 
 # Local AI / scratch documentation
 AI_DOCS/
+
+# Local Windows build script
+/build
+/build.*
