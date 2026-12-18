@@ -10,6 +10,8 @@ const path = require("path");
 const TYPES = new Set(["aim", "hold", "flash", "moment", "basic"]);
 const dir = () => path.join(app.getPath("userData"), "studio-drills");
 const fileOf = (code) => path.join(dir(), `${String(code).replace(/[^0-9a-f]/gi, "")}.json`);
+let drillCache;
+let recordingCache;
 
 function read(file) {
   try {
@@ -21,12 +23,20 @@ function read(file) {
 }
 
 function all() {
-  if (!fs.existsSync(dir())) return [];
-  return fs.readdirSync(dir())
+  if (drillCache) return drillCache;
+  const folder = dir();
+  let files;
+  try { files = fs.readdirSync(folder); }
+  catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    files = [];
+  }
+  drillCache = files
     .filter((name) => name.endsWith(".json"))
-    .map((name) => read(path.join(dir(), name)))
+    .map((name) => read(path.join(folder, name)))
     .filter(Boolean)
     .sort((a, b) => String(b.item.updateTime).localeCompare(String(a.item.updateTime)));
+  return drillCache;
 }
 
 function now() {
@@ -65,6 +75,7 @@ function save({ drill, doc, type, keepTime }) {
   const tmp = fileOf(code) + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify({ drill: saved, item, scene }));
   fs.renameSync(tmp, fileOf(code));
+  drillCache = undefined;
   return { code, drill: saved };
 }
 
@@ -88,22 +99,30 @@ function record({ doc }) {
     docBytes: text.length, name, playCount: 0, sceneHash: crypto.createHash("sha1").update(text).digest("hex").slice(0, 16),
     sceneKey: item.sceneKey, schemaVersion: 2, shareCode: RECORD_CODE, updateTime: time, doc: text,
   };
-  fs.mkdirSync(path.dirname(recordFile()), { recursive: true });
-  fs.writeFileSync(recordFile(), JSON.stringify({ item, scene }));
+  const file = recordFile();
+  const entry = { item, scene };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file + ".tmp", JSON.stringify(entry));
+  fs.renameSync(file + ".tmp", file);
+  recordingCache = entry;
   return { code: RECORD_CODE };
 }
 
 function recording() {
-  try {
-    const entry = JSON.parse(fs.readFileSync(recordFile(), "utf-8"));
-    return entry && entry.item && entry.scene ? entry : null;
-  } catch {
-    return null;
+  if (recordingCache === undefined) {
+    try {
+      const entry = JSON.parse(fs.readFileSync(recordFile(), "utf-8"));
+      recordingCache = entry && entry.item && entry.scene ? entry : null;
+    } catch {
+      recordingCache = null;
+    }
   }
+  return recordingCache;
 }
 
 function clearRecording() {
-  if (fs.existsSync(recordFile())) fs.rmSync(recordFile());
+  fs.rmSync(recordFile(), { force: true });
+  recordingCache = null;
 }
 
 // Run library: copycat runs saved to reuse on any copycat, one JSON file each in
@@ -215,6 +234,7 @@ function rename(code, name) {
   const title = String(name).slice(0, 60);
   e.drill.name = e.item.name = e.scene.name = title;
   fs.writeFileSync(file, JSON.stringify(e));
+  drillCache = undefined;
   return true;
 }
 
@@ -224,12 +244,13 @@ function setRank(code, rank) {
   if (!e) return false;
   for (const it of e.drill.items || []) if (it && it.kind === "bot") it.shoots = rank;
   fs.writeFileSync(file, JSON.stringify(e));
+  drillCache = undefined;
   return true;
 }
 
 function remove(code) {
-  const file = fileOf(code);
-  if (fs.existsSync(file)) fs.rmSync(file);
+  fs.rmSync(fileOf(code), { force: true });
+  drillCache = undefined;
 }
 
 let savedHook = null;

@@ -189,6 +189,7 @@
   .kb-agent-tabs .kb-at small { font-size: 9px; letter-spacing: .12em; color: #fff; background: var(--es-red, #ff4655); padding: 1px 5px; }
   .kb-agent-tabs .kb-at-note { color: var(--es-muted, #9aa1ae); font-size: 12px; margin-left: 4px; }`;
   function syncControls() {
+    if (document.pointerLockElement) return;
     const heads = [...document.querySelectorAll("h3[data-kb-group]")].filter((h) => AGENT_IDS.includes(h.dataset.kbGroup));
     if (!heads.length) return;
     if (!document.getElementById("kb-agent-css")) { const s = el("style"); s.id = "kb-agent-css"; s.textContent = kbCss; document.head.appendChild(s); }
@@ -217,7 +218,14 @@
     host.dataset.kbAgent = kbTab;
   }
   window.__aimSyncAgentKeybinds = syncControls;
-  const soon = () => { setTimeout(syncControls, 30); setTimeout(syncControls, 250); };
+  let retry, delayed;
+  const soon = () => {
+    if (document.pointerLockElement) return;
+    clearTimeout(retry); clearTimeout(delayed);
+    retry = setTimeout(syncControls, 30);
+    delayed = setTimeout(syncControls, 250);
+  };
+  document.addEventListener("pointerlockchange", soon);
   document.addEventListener("click", soon, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") soon(); }, true);
   soon();

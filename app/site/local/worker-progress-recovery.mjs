@@ -1,5 +1,4 @@
-// Called by the UI's existing 16 ms settings timer. There is no extra timer,
-// rAF loop, or queue of pulses when a worker is busy or suspended.
+// The UI watchdog only sends one pulse while a running, visible worker stalls.
 export function createWorkerProgressRecovery({send,now=()=>performance.now(),timeoutMs=24}={}){
  let lastProgress=now(),lastAttempt=-Infinity,pending=false,running=false;
  return{

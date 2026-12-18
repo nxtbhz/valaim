@@ -4973,7 +4973,8 @@ function aimPitchHitboxPose(p,out){
  }
 }
 function aimActorPose(actor,template,seconds,out){
- if(actor.__aimPresentedHitboxPose){out.set(actor.__aimPresentedHitboxPose);return;}
+ const presented=actor.__aimPresentedHitboxPose?.();
+ if(presented){out.set(presented);return;}
  if(!globalThis.__aimSightPose&&aimWalkSkeletonSampler?.(actor,template,seconds,out,BA(actor,template)))return;/* sight-pose-cheap-v1 */
  aimActorPoseBase(actor,template,seconds,out);
  const p=actor.facingPitch;

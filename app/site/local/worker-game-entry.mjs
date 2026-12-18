@@ -2,6 +2,7 @@ import {installWorkerDOM} from './worker-game-dom.mjs';
 import {wireValue as wire} from './worker-game-wire.mjs';
 import {createWorkerScheduler} from './worker-game-scheduler.mjs';
 import {createAudioBatch} from './worker-audio-batch.mjs';
+import {createWorkerAbilityFeedback,createWeaponAudioFrames} from './worker-ability-feedback.mjs';
 import {prepareMapSections} from './map-sections.mjs';
 import {attachMapSectionVisibility} from './map-section-visibility.mjs';
 import {attachCorrodeRangeVisibility} from './corrode-range-visibility.mjs';
@@ -24,7 +25,14 @@ const audioBatch=createAudioBatch(message=>postMessage(message));
 const send=(message,transfer)=>{audioBatch.flush();postMessage(message,transfer??[])};
 function hostRequest(method,args=[],domain){const id=++sequence;const promise=new Promise((resolve,reject)=>requests.set(id,{resolve,reject,method,domain}));send(domain?{type:'audio-request',id,domain,method,args:wire(args)}:{type:'host',id,method,args});return promise;}
 function audioNotify(domain,method,args){audioBatch.push({type:'audio',domain,method,args:wire(args)});}
+const weaponAudioFrames=createWeaponAudioFrames();
+const abilityFeedback=createWorkerAbilityFeedback((snapshot,events)=>audioNotify('audio','jettAudio.observeSounds',[snapshot,events]));
+function abilityAudioEnabled(){
+ const audio=settings.audio?.current;
+ return audio?.enabled!==false&&audio?.volume>0;
+}
 function makeAudio(){
+ let audioPhase,phaseEnabled,flashPlayed=false;
  const nested=domain=>new Proxy({}, {get:(_target,method)=>{
   if(method==='then')return undefined;
   if(method==='ready')return hostRequest('ready',[],domain);
@@ -33,8 +41,31 @@ function makeAudio(){
  for(const name of ['__aimLocalAudio','__aimMeleeAudio','__aimArcaneAudio'])Object.defineProperty(globalThis,name,{configurable:true,get:()=>nested(name),set(){}});
  const audio={
   $workerAudio:true,ensure(){audioNotify('audio','ensure',[]);return null;},
-  jettAudio:new Proxy({}, {get:(_t,method)=>(...args)=>{if(method==='warm')return hostRequest('jettAudio.warm',[],'audio');if(method==='observe'&&args[0]){const s=args[0];args[0]={tick:s.tick,player:s.player,jett:s.jett,neon:s.neon,chamber:s.chamber,waves:s.waves/*wave-hud-worker-v1: the wave counter (wave-hud.mjs) on the page*/,reyna:s.reyna/*reyna-worker-v1: Reyna HUD + sounds on the page*/,iso:s.iso/*iso-double-tap-v1*/,isoDuel:s.isoDuel/*iso-duel-v1*/,razeIntercept:s.razeIntercept/*raze-worker-v1*/,raze:s.raze/*raze-kit-v1*/};}audioNotify('audio','jettAudio.'+method,args);}}),
-  flash:new Proxy({}, {get:(_t,method)=>(...args)=>audioNotify('audio','flash.'+method,args)}),
+  jettAudio:{
+   warm:()=>hostRequest('jettAudio.warm',[],'audio'),
+   update(snapshot,events){abilityFeedback.update(snapshot,events,abilityAudioEnabled());},
+   phase(value){
+    const enabled=abilityAudioEnabled();
+    if(audioPhase===value&&phaseEnabled===enabled)return;
+    if(audioPhase!==value&&value==='running')abilityFeedback.resume();
+    audioPhase=value;phaseEnabled=enabled;
+    const abilities=abilityFeedback.flush();
+    if(abilities)send({type:'ability-hud-flush',abilities:wire(abilities)});
+    audioNotify('audio','jettAudio.phase',[value]);
+   },
+   clear(reset){abilityFeedback.clear(reset);audioNotify('audio','jettAudio.clear',[reset]);},
+   weaponSwitched(){audioNotify('audio','jettAudio.weaponSwitched',[]);},
+  },
+  weaponAudioFrame(...args){return weaponAudioFrames.needed(...args,settings.audio?.current);},
+  flash:{
+   warm(...args){audioNotify('audio','flash.warm',args);},
+   clear(){flashPlayed=false;audioNotify('audio','flash.clear',[]);},
+   popped(...args){flashPlayed=true;audioNotify('audio','flash.popped',args);},
+   frame(shots,...args){
+    if(shots.length)flashPlayed=true;
+    if(flashPlayed)audioNotify('audio','flash.frame',[shots,...args]);
+   },
+  },
  };
  /* bot-tracking-blip-v2 */return globalThis.__aimGameAudioRef=new Proxy(audio,{get(target,method){if(method in target)return target[method];if(method==='then')return undefined;if(method==='weaponSounds')return null;return(...args)=>{if(/^warm/.test(method))return hostRequest(method,args,'audio');audioNotify('audio',method,args);return true;};}});
 }
@@ -42,7 +73,8 @@ function flush(force=false){
  if(!settings)return;const now=performance.now();if(!force&&now-lastBatch<16)return;lastBatch=now;
  const refs={};for(const key of outputs)if(settings[key])refs[key]=settings[key].current;
  let health=null;if(now-lastHealth>=1000){const scene=globalThis.__aimWorkerScene,s=scene?.snapshot();health={scope:globalThis.constructor.name,potato:globalThis.__aimPotatoInfo??null,render:(()=>{const r=scene?.stage.renderer;if(!r)return null;const gl=r.getContext();return {shadowMap:r.shadowMap.enabled,pixelRatio:r.getPixelRatio(),buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],aa:scene.stage.antiAliasingStats?.()??null,calls:r.info.render.calls,programs:r.info.programs?.length??null}})()/*potato-matrix-v1: read-only, once per second*/,offscreen:scene?.stage.canvas instanceof OffscreenCanvas,fps:Math.round(1000*healthFrames/Math.max(1,now-lastHealth)),tick:s?.tick,bots:s?.actors.filter(a=>a.alive&&a.visible).length,position:s?.player.position,grounded:s?.player.grounded,jett:s?.jett,phase:settings.phase.current,command:activeCommand?.method??null,progress:activeCommand?.progress??null,waiting:[...requests.values()].map(r=>({method:r.method,domain:r.domain})),mapSections:scene?.stage.mapSectionVisibility?.snapshot(),corrodeRanges:scene?.stage.corrodeRangeVisibility?.snapshot(),cullMode:scene?.stage.mapSectionVisibility?.enabled?'chunks':(scene?.stage.corrodeRangeVisibility?.possible&&scene?.stage.corrodeRangeVisibility?.on)?'ranges':'off',rangesPossible:!!scene?.stage.corrodeRangeVisibility?.possible,attrs:scene?.stage.renderer.getContext().getContextAttributes()};/* bot-skeleton-counter-v1: bot bone updates in the last second (only while bots are drawn) */{const S=globalThis.__aimSkelStats;if(S&&S.calls>0){detailedCapture.event('bot-skeletons',{frames:healthFrames,calls:S.calls,skipped:S.skipped,updated:S.updated,byPose:S.byPose,byMove:S.byMove,/* bot-turn-cheap-v1 */byTurn:S.byTurn||0,ms:Math.round(S.ms*1000)/1000,maxMs:Math.round(S.maxMs*1000)/1000});S.calls=S.skipped=S.updated=S.byPose=S.byMove=S.byTurn=S.ms=S.maxMs=0;}}lastHealth=now;healthFrames=0;}
- send({type:'batch',refs:wire(refs),hud,frames:frameTimes,health});hud=null;frameTimes=[];
+ const abilities=abilityFeedback.flush();
+ send({type:'batch',refs:wire(refs),hud,frames:frameTimes,health,abilities:abilities&&wire(abilities)});hud=null;frameTimes=[];
 }
 async function initialize(message){
  globalThis.__aimWorkerThread=true;
@@ -97,10 +129,8 @@ async function command(message){
   flush(true);send({type:'reply',id,value:wire(value??null)});
  }catch(error){send({type:'reply',id,error:{name:error?.name??'Error',message:error?.message??String(error),stack:error?.stack}})}finally{controllers.delete(id);activeCommand=null;}
 }
-/* shared-mouse-v1 (14 Nov 2026): read the page's shared mouse ring (threaded-game-bridge.mjs). Each movement is still
-   dispatched as its own event, as before, so the game sees the same input; only the delivery path changes. Called
-   at every frame start (worker-game-scheduler.mjs) and before any other input event, so a click uses the aim that
-   came before it. Also keeps mouse-timing-log-v1 counts (transit = page write -> worker read). */
+// Drain before simulation and at input edges. Keep raw timing counters even
+// when the non-smoothed movement is dispatched as a single summed event.
 let mouseRing=null,mouseRingEvent='pointerrawupdate';
 /* mouse-retime-v1 (14 Nov 2026): smooth aim. Each mouse report moved the mouse over the time since the previous
    report; spread its movement evenly over that span and give each frame exactly the movement up to
@@ -109,30 +139,40 @@ let mouseRing=null,mouseRingEvent='pointerrawupdate';
    Costs about RETIME_DELAY_MS of input delay; a mouse press first applies everything already received so a shot
    uses the latest aim. Off (Settings > Video > Smooth aim, default): every report is dispatched as soon as it is read, as in shared-mouse-v1. */
 const RETIME_DELAY_MS=2,RETIME_GAP_MS=8,RETIME_FIRST_SPAN_MS=1;
-let mouseRetime=false,mousePending=[],mouseLastAt=0;
+let mouseRetime=false,mousePending=[],mouseLastAt=0,firstMouseAfterLock=false;
 function applyMouse(dx,dy){if(dx||dy)dom.dispatch(mouseRingEvent,{movementX:dx,movementY:dy,pointerType:'mouse'});}
 // mode: 'frame' (frame start, frameStamp = worker performance time of the display frame), 'pull' (read only),
 // 'flush' (apply everything read so far)
-function drainMouse(frameStamp,mode='frame'){
+function drainMouse(frameStamp,mode='frame',through,inputAt){
  if(!mouseRing||!dom)return;
- const w=Atomics.load(mouseRing.idx,0);let r=Atomics.load(mouseRing.idx,1);
- if(r!==w){
+ const {idx,slot,N}=mouseRing;
+ const w=through??Atomics.load(idx,0);
+ let r=Atomics.load(idx,1),dx=0,dy=0;
+ // An input message carries the ring position on the page at the press. If a
+ // scheduled frame already consumed it, there is nothing to drain for that edge.
+ if((w-r|0)>0){
   const now=performance.timeOrigin+performance.now(),m=globalThis.__aimMouseFrame??={n:0,page:0,transit:0};
-  try{for(;r!==w;r++){const o=(r%mouseRing.N)*4,dx=mouseRing.slot[o],dy=mouseRing.slot[o+1],at=mouseRing.slot[o+2],sent=mouseRing.slot[o+3];
+  try{for(;r!==w;r=r+1|0){
+   const o=(r>>>0)%N*4,x=slot[o],y=slot[o+1],at=slot[o+2],sent=slot[o+3];
    m.n++;const pd=sent-at,tr=now-sent;if(pd>m.page)m.page=pd;if(tr>m.transit)m.transit=tr;
-   if(!mouseRetime){applyMouse(dx,dy);continue;}
-   // a report after a pause (or out of order) gets a short span instead of the whole pause
+   if(!mouseRetime){
+    if(firstMouseAfterLock){firstMouseAfterLock=false;applyMouse(x,y);}
+    else{dx+=x;dy+=y;}
+    continue;
+   }
+   // Smooth Aim still distributes each report over its own interval.
    let start=mouseLastAt;if(!(at-start<=RETIME_GAP_MS)||start>at)start=at-RETIME_FIRST_SPAN_MS;
-   mousePending.push({start,end:at,dx,dy});if(at>mouseLastAt)mouseLastAt=at;}}
-  finally{Atomics.store(mouseRing.idx,1,r);}
+   mousePending.push({start,end:at,dx:x,dy:y});if(at>mouseLastAt)mouseLastAt=at;
+  }}finally{Atomics.store(idx,1,r);}
  }
+ if(!mouseRetime){applyMouse(dx,dy);return;}
  if(!mousePending.length||mode==='pull')return;
- const until=mode==='flush'||!mouseRetime?Infinity:performance.timeOrigin+(Number.isFinite(frameStamp)?frameStamp:performance.now())-RETIME_DELAY_MS;
+ const until=mode==='flush'?(inputAt??Infinity):performance.timeOrigin+(Number.isFinite(frameStamp)?frameStamp:performance.now())-RETIME_DELAY_MS;
  let sx=0,sy=0;
- while(mousePending.length){const p=mousePending[0];
-  if(p.end<=until){sx+=p.dx;sy+=p.dy;mousePending.shift();continue;}
+ while(mousePending.length){const p=mousePending[0];if(p.end<=until){sx+=p.dx;sy+=p.dy;mousePending.shift();continue;}
   if(p.start>=until)break;
-  const f=(until-p.start)/(p.end-p.start),ux=p.dx*f,uy=p.dy*f;sx+=ux;sy+=uy;p.dx-=ux;p.dy-=uy;p.start=until;break;}
+  const f=(until-p.start)/(p.end-p.start),ux=p.dx*f,uy=p.dy*f;sx+=ux;sy+=uy;p.dx-=ux;p.dy-=uy;p.start=until;break;
+ }
  applyMouse(sx,sy);
 }
 globalThis.__aimDrainMouse=drainMouse;
@@ -149,18 +189,31 @@ addEventListener('message',({data:message})=>{
   if(message.action==='flush'||message.action==='dispose')detailedCapture.drain(message.action);
   send({type:'performance-ack',requestId:message.requestId});if(message.action==='dispose')close();return;
  }
- if(message.type==='init'){if(message.mouseRing instanceof SharedArrayBuffer){const N=(message.mouseRing.byteLength-16)/32;mouseRing={N,idx:new Int32Array(message.mouseRing,0,4),slot:new Float64Array(message.mouseRing,16,N*4)};mouseRingEvent=message.mouseRingEvent??mouseRingEvent;mouseRetime=message.mouseRetime===true;}init=initialize(message).catch(error=>{send({type:'fatal',message:error?.stack??String(error)});throw error});init.catch(()=>{});return;}
+ if(message.type==='init'){
+  if(typeof SharedArrayBuffer==='function'&&message.mouseRing instanceof SharedArrayBuffer){
+   const N=(message.mouseRing.byteLength-16)/32;
+   mouseRing={N,idx:new Int32Array(message.mouseRing,0,4),slot:new Float64Array(message.mouseRing,16,N*4)};
+   mouseRingEvent=message.mouseRingEvent??mouseRingEvent;
+   mouseRetime=message.mouseRetime===true;
+  }
+  init=initialize(message).catch(error=>{send({type:'fatal',message:error?.stack??String(error)});throw error});
+  init.catch(()=>{});
+  return;
+ }
  if(message.type==='command'){chain=chain.then(()=>command(message)).catch(error=>send({type:'fatal',message:error?.stack??String(error)}));return;}
  if(message.type==='host-reply'){const item=requests.get(message.id);if(item){requests.delete(message.id);if(message.error){const error=new Error(message.error.message);error.name=message.error.name;item.reject(error)}else item.resolve(message.value)}return;}
  if(message.type==='abort'){const controller=controllers.get(message.id);if(controller)controller.abort();else aborted.add(message.id);return;}
  if(message.type==='settings'){if(settings)for(const[key,value]of Object.entries(message.values))if(settings[key]){if(['renderScale','renderResolution','aspectRatio','renderEveryNthFrame','frameMode','maxFps','lowLatency','shadows','viewModel','tracers','flashLook'].includes(key))detailedCapture.event('settings-change',{[key]:value});settings[key].current=value;}return;}
  if(message.type==='recording-speed'){recordingClock.setRate(message.rate);return;}
- if(message.type==='preferences'){if(dom){for(const[key,value]of Object.entries(message.storage))dom.storage.set(key,value);Object.assign(globalThis,message.globals)}return;}
+ if(message.type==='preferences'){if(dom){for(const[key,value]of Object.entries(message.storage))dom.storage.set(key,value);Object.assign(globalThis,message.globals);weaponAudioFrames.preferencesChanged();}return;}
  if(message.type==='event'){if(message.event==='storage'&&message.data?.key==='al-display-settings-v1')applyDisplaySettings();
   /* shared-mouse-v1: movement written before this event is read first; mouse-retime-v1: a press (or losing the
      pointer lock) applies all of it so a shot uses the latest aim, other events only read it */
-  drainMouse(undefined,message.event==='mousedown'||message.event==='pointerlockchange'||message.event==='blur'?'flush':'pull');
-  if(message.event==='visibilitychange')detailedCapture.setVisible(message.data.visible);
+  const edge=message.event==='mousedown'||message.event==='keydown'||message.event==='wheel';
+  const enteringLock=message.event==='pointerlockchange'&&message.data?.locked;
+  drainMouse(undefined,edge||message.event==='pointerlockchange'||message.event==='blur'?'flush':'pull',message.mouseThrough,edge?message.data?.aimInputAt:undefined);
+  if(enteringLock)firstMouseAfterLock=true;
+  if(message.event==='visibilitychange'){detailedCapture.setVisible(message.data.visible);if(message.data.visible)abilityFeedback.resume();}
   if(message.event==='keydown'||message.event==='mousedown')performanceHeld.add(message.data?.code??'Mouse'+message.data?.button);
   if(message.event==='keyup'||message.event==='mouseup')performanceHeld.delete(message.data?.code??'Mouse'+message.data?.button);
   if(message.event==='blur')performanceHeld.clear();

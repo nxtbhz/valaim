@@ -22,7 +22,7 @@ import { createIsoRunRecorder } from './iso-run-recorder.mjs'; // iso-record-v1
 const BEST_KEY = 'iso-ult-best-streak';
 
 export function createIsoDuelHud() {
-  if (typeof document === 'undefined' || !document.body?.appendChild) return { update() {}, hide() {}, dispose() {} };
+  if (typeof document === 'undefined' || !document.body?.appendChild) return { update() {}, record() {}, hide() {}, dispose() {} };
   let root = null, els = null, last = '', restartTimer = 0, seenResult = null;
   const recorder = createIsoRunRecorder();
   const session = { w: 0, l: 0, t: 0, streak: 0, best: Number(localStorage.getItem(BEST_KEY) || 0) || 0, kills: [] };
@@ -50,8 +50,11 @@ export function createIsoDuelHud() {
   }
   return {
     // d: snapshot.isoDuel, events: this tick's sim events.
-    update(d, events = [], player = null) {
+    record(d, events, player) {
       try { recorder.observe(d, events, player); } catch (e) { console.warn('ISO ULT recorder:', e); }
+    },
+    update(d, events = [], player = null, record = true) {
+      if (record) this.record(d, events, player);
       if (!d) { this.hide(); return; }
       if (!root) build();
       if (!root.isConnected || !root.parentElement?.matches('.al-hud')) {

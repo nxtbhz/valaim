@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const backups = require("./backups");
 const studio = require("./studio-store");
 const communityFeed = require("./community-feed");
+const serveStatic = require("./static-assets.cjs").createStaticAssetServer();
 
 // Test copy: when run from source (every Start Test Game launcher), keep player data and backups in
 // test-data/ and use port 8137, separate from the real game.
@@ -558,7 +559,7 @@ try { aimRushPicks = JSON.parse(fs.readFileSync(AIM_RUSH_ROOM_FILE, "utf-8")) ||
 
 function sendJson(req, res, value) {
   const body = Buffer.from(JSON.stringify(value), "utf-8");
-  res.writeHead(200, { "Content-Type": "application/json", "Content-Length": body.length, "Cache-Control": "no-cache" });
+  res.writeHead(200, { "Content-Type": "application/json", "Content-Length": body.length, "Cache-Control": "no-store" });
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
@@ -613,24 +614,11 @@ function safeJoin(root, urlPath, fallback = "index.html") {
   const full = path.resolve(base, ...(parts.length ? parts : [fallback]));
   return full.startsWith(base + path.sep) ? full : null;
 }
-const MISSING_FILE = path.join(OUT, "\0missing"); // isFile() is false for it, so the request gets a 404
-function diskPath(urlPath) {
-  return safeJoin(OUT, decode(urlPath)) || MISSING_FILE;
-}
-
 function decode(s) {
   try {
     return decodeURIComponent(s);
   } catch {
     return s;
-  }
-}
-
-function isFile(p) {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
   }
 }
 
@@ -642,16 +630,43 @@ function isDir(p) {
   }
 }
 
-function resolve(reqUrl) {
-  const urlPath = decode(new URL(reqUrl, ORIGIN).pathname);
-  const p = diskPath(urlPath);
-  if (isDir(p)) {
-    for (const name of [SELF_NAME, "index.html"]) {
-      if (isFile(path.join(p, name))) return [urlPath, path.join(p, name)];
-    }
-    return [urlPath, null];
+async function fileStat(file) {
+  if (!file) return null;
+  try { return await fs.promises.stat(file); }
+  catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
   }
-  return [urlPath, isFile(p) ? p : null];
+}
+
+async function resolve(urlPath, includeMods = false) {
+  if (includeMods) {
+    const file = safeJoin(MODS, urlPath, "");
+    const stat = await fileStat(file);
+    if (stat?.isFile()) return { file, stat };
+  }
+  const file = safeJoin(OUT, urlPath);
+  const stat = await fileStat(file);
+  if (stat?.isFile()) return { file, stat };
+  if (stat?.isDirectory()) {
+    for (const name of [SELF_NAME, "index.html"]) {
+      const child = path.join(file, name);
+      const childStat = await fileStat(child);
+      if (childStat?.isFile()) return { file: child, stat: childStat };
+    }
+  }
+  return null;
+}
+
+function ownDrills() {
+  return [reviewPreview, studio.recording(), ...studio.all(), ...downloadedList()].filter(Boolean);
+}
+
+function ownDrill(code) {
+  if (reviewPreview?.item.shareCode === code) return reviewPreview;
+  const recording = studio.recording();
+  if (recording?.item.shareCode === code) return recording;
+  return studio.all().find((entry) => entry.item.shareCode === code) || downloads().get(code);
 }
 
 // pw-favorites-lookup-v1: Favorites > Community Workshop asks for the saved drills with one POST of their
@@ -714,6 +729,8 @@ async function handle(req, res) {
     res.writeHead(403).end();
     return;
   }
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
   const url = new URL(req.url, ORIGIN);
   const requested = decode(url.pathname);
   if (razeRunPost) {
@@ -812,23 +829,19 @@ async function handle(req, res) {
   }
   if (requested.startsWith(STUDIO_PATH)) {
     const file = safeJoin(STUDIO_DIR, requested.slice(STUDIO_PATH.length) || "/"); // path-guard-v1
-    if (!file || !isFile(file)) {
+    const stat = await fileStat(file);
+    if (!stat?.isFile()) {
       res.writeHead(404).end();
       return;
     }
-    let body = fs.readFileSync(file);
-    // The Studio follows the interface language too (studio-lang-v1): same pack and translator as the game pages.
-    if (path.extname(file).toLowerCase() === ".html") {
-      body = Buffer.from(body.toString("utf-8").replace(/<head[^>]*>/i, (m) => m + LANG_HEAD), "utf-8");
-    }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream", "Content-Length": body.length, "Cache-Control": "no-cache" });
-    res.end(req.method === "HEAD" ? undefined : body);
+    const ext = path.extname(file).toLowerCase();
+    const headers = { "Content-Type": MIME[ext] || "application/octet-stream" };
+    // The Studio follows the interface language too.
+    const transform = ext === ".html" ? (body) =>
+      Buffer.from(body.toString("utf-8").replace(/<head[^>]*>/i, (m) => m + LANG_HEAD)) : null;
+    await serveStatic(req, res, { file, stat }, headers, transform, "studio");
     return;
   }
-  // The training list also carries the player's Studio drills (studio-store.js), newest first,
-  // and while you record a copycat's run, the recording scene.
-  const rec = studio.recording();
-  const mine = [reviewPreview, rec, ...studio.all(), ...downloadedList()].filter(Boolean); // workshop-download-v1: downloads last
   // Community pictures from the workshop service: a cover the moderator set
   // (/pw/covers/<code>-<version>[-s].jpg, the address the page builds from coverCode)
   // and a creator's Discord picture (/api/local/workshop/avatar/<code>).
@@ -856,9 +869,10 @@ async function handle(req, res) {
     return;
   }
   if (requested === WORKSHOP_LIST) {
-    const [, listFile] = resolve(requested);
+    const asset = await resolve(requested);
     try {
-      const list = JSON.parse(fs.readFileSync(listFile, "utf-8"));
+      const list = JSON.parse(await fs.promises.readFile(asset?.file, "utf-8"));
+      const mine = ownDrills();
       // creator-own-hidden-v1: a Creator drill that has a shuffled lobby version (tools/export-studio-drills.mjs,
       // code = sha256("creator-to-lobby:" + its code)) is left out here, so the main page only shows the shuffled one.
       // It still opens from the Creator (Play) and by its own code.
@@ -947,11 +961,11 @@ async function handle(req, res) {
     const code = url.searchParams.get("code") || "", ver = String(url.searchParams.get("v") || "1").replace(/[^0-9a-z-]/gi, "").slice(0, 24);
     if (!/^[a-f0-9]{16}$/i.test(code)) { res.writeHead(400).end(); return; }
     const file = path.join(DRILL_3D_DIR(), `${code}-${ver}.json`);
-    const own = mine.find((e) => e.item.shareCode === code);
+    const own = ownDrill(code);
     // publish-cover-v1: your own Studio drills can change at any time, so they are never read from or kept on disk
     if (!own) try { sendJson(req, res, JSON.parse(fs.readFileSync(file, "utf-8"))); return; } catch {}
     let scene = own ? own.scene : trainingSet.scenes[code] || null;
-    if (!scene) { const f = resolve(SCENE_PREFIX + code)[1]; if (f) try { const j = JSON.parse(fs.readFileSync(f, "utf-8")); scene = j && j.data ? j.data : j; } catch {} }
+    if (!scene) { const asset = await resolve(SCENE_PREFIX + code); if (asset) try { const j = JSON.parse(await fs.promises.readFile(asset.file, "utf-8")); scene = j && j.data ? j.data : j; } catch {} }
     if (!scene) scene = await workshopRead("/v1/scenes/" + code);
     let out = null;
     try { out = scene && drill3d.shape(scene); } catch (err) { console.log(`DRILL 3D ${code}: ${err.message}`); }
@@ -961,17 +975,18 @@ async function handle(req, res) {
     return;
   }
   if (requested === "/api/local/enemy-rank" || requested === "/api/local/drill-plan") {
-    const local = (code) => {
+    const mine = ownDrills();
+    const local = async (code) => {
       const own = mine.find((e) => e.item.shareCode === code);
       if (own) return own.scene;
       if (trainingSet.scenes[code]) return trainingSet.scenes[code];
-      const file = /^[a-z0-9-]{1,64}$/i.test(code) && resolve(SCENE_PREFIX + code)[1];
-      if (!file) return null;
-      try { const j = JSON.parse(fs.readFileSync(file, "utf-8")); return j && j.data ? j.data : j; } catch { return null; }
+      const asset = await resolve(SCENE_PREFIX + code);
+      if (!asset) return null;
+      try { const j = JSON.parse(await fs.promises.readFile(asset.file, "utf-8")); return j && j.data ? j.data : j; } catch { return null; }
     };
     const set = url.searchParams.get("set"), code = url.searchParams.get("code") || "";
     if (requested === "/api/local/drill-plan") {
-      const scene = /^[a-z0-9-]{1,64}$/i.test(code) && local(code);
+      const scene = /^[a-z0-9-]{1,64}$/i.test(code) && await local(code);
       if (!scene) { res.writeHead(404).end(); return; }
       let out = null;
       try { out = drillPlan.plan(scene); } catch (err) { console.log(`DRILL PLAN ${code}: ${err.message}`); }
@@ -980,7 +995,7 @@ async function handle(req, res) {
     }
     if (set !== null) {
       if (req.headers["x-aim-local"] !== "1" || !enemyRank.isRank(set) || !/^[a-z0-9-]{1,64}$/i.test(code)) { res.writeHead(400).end(); return; }
-      let scene = local(code);
+      let scene = await local(code);
       if (RENAME_DIR && trainingSet.scenes[code] && scene && enemyRank.info(scene).eligible) {
         try {
           if (enemyRank.info(scene).made !== set) {
@@ -990,7 +1005,7 @@ async function handle(req, res) {
           }
           delete enemyRanks[code];
           saveEnemyRanks();
-          scene = local(code);
+          scene = await local(code);
           const info = enemyRank.info(scene);
           sendJson(req, res, { [code]: { ...info, isNew: !!scene.aimShuffle, renamable: true, saved: info.made === set } });
         } catch (err) {
@@ -1007,7 +1022,7 @@ async function handle(req, res) {
     const out = {};
     for (const c of (url.searchParams.get("codes") || "").split(",").slice(0, 200)) {
       if (!/^[a-z0-9-]{1,64}$/i.test(c)) continue;
-      const scene = local(c);
+      const scene = await local(c);
       out[c] = scene ? enemyRank.info(scene, enemyRanks[c]) : { eligible: false };
       // new-drill-tag-v1: the drills exported from the Creator (they carry aimShuffle) get a NEW tag on their card.
       if (scene && scene.aimShuffle && trainingSet.scenes[c]) out[c].isNew = true;
@@ -1020,11 +1035,11 @@ async function handle(req, res) {
   }
   if (requested.startsWith(SCENE_PREFIX)) {
     const code = requested.slice(SCENE_PREFIX.length);
-    const own = mine.find((e) => e.item.shareCode === code);
+    const own = ownDrill(code);
     const bundled = trainingSet.scenes[code];
     // The game's own scenes have the same 16-character codes and are files in this copy:
     // they are served from disk below, never asked of (or replaced by) the online service.
-    const shipped = !own && !bundled && resolve(requested)[1];
+    const shipped = !own && !bundled && await resolve(requested);
     const online = !own && !bundled && !shipped && /^[a-f0-9]{16}$/i.test(code) ? await workshopRead("/v1/scenes/" + code) : null;
     let scene = own ? own.scene : bundled || online;
     if (bundled && aimRushRoom.isCard(code)) scene = aimRushRoom.apply(scene, aimRushPicks[code]); // aim-rush-bots-v1
@@ -1036,21 +1051,9 @@ async function handle(req, res) {
     // enemy-rank-v1: a shipped scene file with a picked rank is sent with the rank applied.
     if (shipped) { // rank-rules-v1: the rank's rules apply to the game's own drills too, picked or not
       try {
-        const j = JSON.parse(fs.readFileSync(shipped, "utf-8"));
+        const j = JSON.parse(await fs.promises.readFile(shipped.file, "utf-8"));
         if (j && j.data) { sendJson(req, res, { ...j, data: drillTweaks.apply(enemyRank.sceneWithRank(j.data, enemyRanks[code]), drillTweakPicks[code]) }); return; }
       } catch {}
-    }
-  }
-  if (requested.endsWith(SHOT_LOOP_FILE)) {
-    const override = safeJoin(MODS, requested, ""); // path-guard-v1
-    const file = override && isFile(override) ? override : resolve(requested)[1];
-    if (file) {
-      const source = fs.readFileSync(file, "utf-8");
-      if (!source.includes(SHOT_LOOP_FROM)) console.log("SHOT GRAPH: frame loop changed, graph gets no shots");
-      const body = Buffer.from(source.replace(SHOT_LOOP_FROM, SHOT_LOOP_TO), "utf-8");
-      res.writeHead(200, { "Content-Type": "text/javascript", "Content-Length": body.length, "Cache-Control": "no-cache" });
-      res.end(req.method === "HEAD" ? undefined : body);
-      return;
     }
   }
   if (requested.startsWith(LANG_PACK)) {
@@ -1064,50 +1067,64 @@ async function handle(req, res) {
     res.end(req.method === "HEAD" ? undefined : body);
     return;
   }
-  const mod = safeJoin(MODS, requested, ""); // path-guard-v1
-  if (mod && isFile(mod)) {
-    const body = fs.readFileSync(mod);
-    res.writeHead(200, {
-      "Content-Type": MIME[path.extname(mod).toLowerCase()] || "application/octet-stream",
-      "Content-Length": body.length,
-      "Cache-Control": "no-cache",
-    });
-    res.end(req.method === "HEAD" ? undefined : body);
-    return;
-  }
-  const [urlPath, file] = resolve(req.url);
-  if (file === null) {
-    if (urlPath === "/" || urlPath === "/index.html") {
+  const asset = await resolve(requested, true);
+  if (!asset) {
+    if (requested === "/" || requested === "/index.html") {
       res.writeHead(302, { Location: START_PATH }).end();
       return;
     }
-    console.log(`MISSING: ${urlPath}`);
+    console.log(`MISSING: ${requested}`);
     res.writeHead(404, { "Content-Type": "text/html" }).end("<h1>404 Not Found</h1>");
     return;
   }
-  const info = meta[urlPath] || {};
-  let mime = info.mime || MIME[path.extname(file).toLowerCase()];
-  if (!mime) mime = path.basename(urlPath).includes(".") ? "application/octet-stream" : "text/html";
-  let data = fs.readFileSync(file);
-  // Game pages load the chosen interface language first (LANG_HEAD); the Studio gets it above.
-  if (/^\/aim(\/|$)/.test(urlPath) && mime.startsWith("text/html")) {
-    data = Buffer.from(data.toString("utf-8").replace(/<head[^>]*>/i, (m) => m + LANG_HEAD), "utf-8");
+  const { file } = asset;
+  const info = meta[requested] || {};
+  const mime = info.mime || MIME[path.extname(file).toLowerCase()] ||
+    (path.basename(requested).includes(".") ? "application/octet-stream" : "text/html");
+  const headers = { "Content-Type": mime, ...info.headers };
+  const shotLoop = requested.endsWith(SHOT_LOOP_FILE);
+  const nextBundle = /^(?:\/_assets\/r20261021-1)?\/next\/js\/[^/]+\.js$/.test(requested);
+  const patchWorker = mime.startsWith("text/javascript") && module.patchWorkerAsset;
+  const aimPage = mime.startsWith("text/html") && /^\/aim(\/|$)/.test(requested);
+  const aimEntry = aimPage && /^\/aim\/?$/.test(requested);
+  const browserTheme = aimEntry && !/Electron\//.test(req.headers["user-agent"] || "");
+  let transform, variant;
+  if (aimPage) {
+    if (aimEntry) headers.Vary = "User-Agent";
+    variant = browserTheme ? "aim-browser" : "aim";
+    transform = (body) => {
+      const html = body.toString("utf-8").replace(/<head[^>]*>/i, (m) => m + LANG_HEAD);
+      return Buffer.from(browserTheme ? themedForBrowser(html) : html);
+    };
+  } else if (patchWorker || nextBundle) {
+    transform = (body) => {
+      if (patchWorker) body = patchWorker(file, body);
+      if (!nextBundle) return body;
+      const source = body.toString("utf-8");
+      // Dynamic imports are relative to the bundle. Preload those same URLs, while
+      // keeping the shared styles at their existing /next/css location.
+      let patched = source.replace(/const __vite__mapDeps=[^\r\n]*?m\.f=\[[^\]]*\]/,
+        (deps) => deps.replaceAll('"/next/js/', '"./'));
+      if (shotLoop) {
+        if (!patched.includes(SHOT_LOOP_FROM)) console.log("SHOT GRAPH: frame loop changed, graph gets no shots");
+        patched = patched.replace(SHOT_LOOP_FROM, SHOT_LOOP_TO);
+      }
+      return patched === source ? body : Buffer.from(patched, "utf-8");
+    };
   }
-  if (/^\/aim\/?$/.test(urlPath) && mime.startsWith("text/html") && !/Electron\//.test(req.headers["user-agent"] || "")) {
-    data = Buffer.from(themedForBrowser(data.toString("utf-8")), "utf-8");
-  }
-  res.writeHead(200, {
-    "Content-Type": mime,
-    "Content-Length": data.length,
-    "Cache-Control": "no-cache",
-    ...(info.headers || {}),
-  });
-  res.end(req.method === "HEAD" ? undefined : data);
+  await serveStatic(req, res, asset, headers, transform, variant);
 }
 
 function startServer() {
   return new Promise((resolveStart, rejectStart) => {
-    const server = http.createServer(handle);
+    const server = http.createServer((req, res) => {
+      handle(req, res).catch((error) => {
+        if (res.destroyed) return;
+        console.error("HTTP:", error);
+        if (res.headersSent) res.destroy(error);
+        else res.writeHead(error.code === "ENOENT" ? 404 : 500).end();
+      });
+    });
     server.once("error", rejectStart);
     server.listen(PORT, HOST, () => resolveStart(server));
   });

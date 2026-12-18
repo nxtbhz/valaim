@@ -17,10 +17,10 @@ if(!PACKAGED&&!fs.existsSync(targetProfile)){
 }
 process.env.AIM_FRAME_LOG='0';
 const read=fs.readFileSync.bind(fs);
-fs.readFileSync=function(file,...args){
- let value=read(file,...args);
- if(typeof file==='string'&&/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]BiMsX6Xn\.js$/.test(file)){
-  let s=Buffer.isBuffer(value)?value.toString():value;
+// Patch the served asset before the HTTP cache computes its ETag.
+function patchWorkerAsset(file,value){
+ if(/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]BiMsX6Xn\.js$/.test(file)){
+  let s=value.toString('utf8');
   const anchor='function lU(n){return Hv(n).then(e=>{const t=e.clone(!0);return Ev(t),t})}';assert.equal(s.split(anchor).length,2);
   s=s.replace(anchor,'function lU(n){return Hv(n).then(async e=>{const t=e.clone(!0);return Ev(t),globalThis.__aimWorkerThread?await globalThis.__aimPrepareMapSections(t):t})}');
   // Worker Test: Low-latency mode off by default and in every preset (measured 2026-11-11: Chromium refuses
@@ -37,12 +37,12 @@ fs.readFileSync=function(file,...args){
   // native-render-v4: enemy highlight settings (colour / width / strength / far widen uniforms) for the Godot bot shader
   if(process.env.AIM_NATIVE_RENDER==='1'){assert.equal(s.split('const oa={alHlColor:').length,2,'native highlight export');s+='\nexport {oa as __aimEnemyHighlightUniforms};\n';}
   if(process.env.AIM_NATIVE_RENDER==='1'){const from='c=new CE({antialias:a,powerPreference:"high-performance",';assert.equal(s.split(from).length,2,'native canvas alpha patch');s=s.replace(from,'c=new CE({alpha:globalThis.__aimNativeRenderOn===true,antialias:a,powerPreference:"high-performance",');}
-  value=Buffer.isBuffer(value)?Buffer.from(s):s;
+  value=Buffer.from(s);
  }
  // Worker Test: yellow "!" warning above Low-latency mode in Video settings (HallSwitch gets an optional `warn`),
  // a shorter description, and the presets note no longer says presets turn it on. Approved 2026-11-11.
- if(typeof file==='string'&&/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]Dc2Dm9E6\.js$/.test(file)){
-  let s=Buffer.isBuffer(value)?value.toString():value;
+ if(/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]Dc2Dm9E6\.js$/.test(file)){
+  let s=value.toString('utf8');
   const warnSpan="cw['warn']?(bC(),bv('span',{'class':'hall-field-warn','style':{'display':'flex','alignItems':'center','gap':'7px','color':'#fbbf24','fontSize':'12px','fontWeight':'600','marginBottom':'4px'}},[bz('i',{'style':{'flex':'none','width':'15px','height':'15px','borderRadius':'50%','background':'#fbbf24','color':'#111','fontStyle':'normal','fontWeight':'800','fontSize':'11px','lineHeight':'15px','textAlign':'center'}},'!',-0x1),bJ(bI(cw['warn']),0x1)])):bG('',!0x0),";
   for(const [from,to] of [
    ["'__name':'HallSwitch','props':{'label':{},'hint':{},","'__name':'HallSwitch','props':{'label':{},'hint':{},'warn':{},"],
@@ -50,36 +50,36 @@ fs.readFileSync=function(file,...args){
    ["'label':'Low-latency mode','data-setting':'lowLatency','hint':'Reduces mouse-to-screen latency (about 2–3 frames on Windows) with no quality loss. Applies the next time you enter training; if the screen flickers or goes black, turn it off'","'label':'Low-latency mode','data-setting':'lowLatency','warn':'Not recommended: can make motion less smooth in this version','hint':'Lower input delay on some setups. Applies the next time you enter training'"],
    [" Graphics presets also set shadows and low-latency mode. All four presets use low latency; turning it off shows Custom above. "," Graphics presets also set shadows. Presets leave low-latency mode off; turning it on shows Custom above. "],
   ]){assert.equal(s.split(from).length-1,1,'worker settings patch: '+from.slice(0,60));s=s.replace(from,()=>to);}
-  value=Buffer.isBuffer(value)?Buffer.from(s):s;
+  value=Buffer.from(s);
  }
  // release-no-dev-tools-v1 (14 Nov 2026): installed build only. No green "WORKER TEST · FPS · display paced ·
  // F8 · culling · F9 · smooth aim" badge, no F8 (pacing) / F9 (map culling) test keys. The Video settings rows
  // (smooth aim, map culling, frame limit) still work. Worker Test from source keeps all of it.
- if(PACKAGED&&typeof file==='string'&&/site[\\/]local[\\/]threaded-game-bridge\.mjs$/.test(file)){
-  let s=Buffer.isBuffer(value)?value.toString():value;
+ if(PACKAGED&&/site[\\/]local[\\/]threaded-game-bridge\.mjs$/.test(file)){
+  let s=value.toString('utf8');
   for(const [from,to] of [
    ["pointerEvents:'none'});host.appendChild(badge);","pointerEvents:'none',display:'none'});host.appendChild(badge);"],
    ["on(window,'keydown',e=>{if(e.code!=='F8'","void(e=>{if(e.code!=='F8'"],
    ["on(window,'keydown',e=>{if(e.code!=='F9'","void(e=>{if(e.code!=='F9'"],
   ]){assert.equal(s.split(from).length-1,1,'release dev-tools patch: '+from.slice(0,50));s=s.replace(from,()=>to);}
-  value=Buffer.isBuffer(value)?Buffer.from(s):s;
+  value=Buffer.from(s);
  }
  // release-no-slowmo-v1: installed build only. The recording slow-mo (V / F6 / F7 / F10 / F11 in a round = 0.5x
  // game speed, Shift = "0.5x" label) is never installed, so the clock stays at 1x and V reaches the game.
- if(PACKAGED&&typeof file==='string'&&/site[\\/]local[\\/]recording-clock\.mjs$/.test(file)){
-  let s=Buffer.isBuffer(value)?value.toString():value;
+ if(PACKAGED&&/site[\\/]local[\\/]recording-clock\.mjs$/.test(file)){
+  let s=value.toString('utf8');
   assert.equal(s.split('installRecordingKeys();').length-1,1,'release slow-mo patch');
   s=s.replace('installRecordingKeys();','/* release-no-slowmo-v1 */');
-  value=Buffer.isBuffer(value)?Buffer.from(s):s;
+  value=Buffer.from(s);
  }
- if(typeof file==='string'&&/site[\\/]aim-audio[\\/]arcane-sheriff\.mjs$/.test(file)){
-  const s=Buffer.isBuffer(value)?value.toString():value;const after='if(!globalThis.__aimWorkerThread){\n'+s+'\n}\n';value=Buffer.isBuffer(value)?Buffer.from(after):after;
+ if(/site[\\/]aim-audio[\\/]arcane-sheriff\.mjs$/.test(file)){
+  const s=value.toString('utf8');const after='if(!globalThis.__aimWorkerThread){\n'+s+'\n}\n';value=Buffer.from(after);
  }
- if(typeof file==='string'&&/site[\\/]aim-ui[\\/]scenario-loading\.mjs$/.test(file)){
-  let s=Buffer.isBuffer(value)?value.toString():value;const anchor='export function runScenarioLoading(prepare, workshop = null) {';assert.equal(s.split(anchor).length,2);s=s.replace(anchor,anchor+'\n  if(globalThis.__aimWorkerThread)return globalThis.__aimWorkerRunLoading(prepare,workshop);');value=Buffer.isBuffer(value)?Buffer.from(s):s;
+ if(/site[\\/]aim-ui[\\/]scenario-loading\.mjs$/.test(file)){
+  let s=value.toString('utf8');const anchor='export function runScenarioLoading(prepare, workshop = null) {';assert.equal(s.split(anchor).length,2);s=s.replace(anchor,anchor+'\n  if(globalThis.__aimWorkerThread)return globalThis.__aimWorkerRunLoading(prepare,workshop);');value=Buffer.from(s);
  }
- if(typeof file==='string'&&/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]OkAdunfX\.js$/.test(file)){
-  let s=Buffer.isBuffer(value)?value.toString():value;
+ if(/site[\\/](?:_assets[\\/]r20261021-1[\\/])?next[\\/]js[\\/]OkAdunfX\.js$/.test(file)){
+  let s=value.toString('utf8');
   const anchor='function Jy(e,t,n,s={}){';assert.equal(s.split(anchor).length,2);
   s="import {createThreadedGame as __aimThreadedGame} from '/local/threaded-game-bridge.mjs';\n"+s.replace(anchor,anchor+'if(!globalThis.__aimWorkerThread)return __aimThreadedGame(e,t,n,s,import.meta.url);');
   const buy='function Bs(G){const ge=n.value?.buy(G)??!1,qe=Lt(),gt=zt.value;return ge&&qe&&gt&&dn.value?.remember(qe.shareCode,G,gt.original),ge}';
@@ -96,15 +96,15 @@ fs.readFileSync=function(file,...args){
    ['if(t.phase.current!=="running")return F.player;const Z=se.peekPendingLook();','if(t.phase.current!=="running")return F.player;globalThis.__aimLookSens=de?de.lookSensitivity():Zt;const Z=se.peekPendingLook();'],
    ['(u+=$.movementX,c+=n?-$.movementY:$.movementY)','(globalThis.__aimLookInvertY=!!n,u+=$.movementX,c+=n?-$.movementY:$.movementY)'],
   ]){assert.equal(s.split(from).length,2,'native look patch: '+from.slice(0,40));s=s.replace(from,()=>to);}}
-  value=Buffer.isBuffer(value)?Buffer.from(s):s;
+  value=Buffer.from(s);
  }
  // native-render-v1 (26 Nov 2026): "Start Test Game - Native.cmd" sets AIM_NATIVE_RENDER=1. The page then tells the
  // game worker (window __aim* globals) to stream rounds to the Godot window instead of drawing them (native-link.mjs).
- if(process.env.AIM_NATIVE_RENDER==='1'&&typeof file==='string'&&/site[\\/]local[\\/]threaded-game-bridge\.mjs$/.test(file)){
-  const s=Buffer.isBuffer(value)?value.toString():value;const after='window.__aimNativeRenderOn=true;\n'+(process.env.AIM_NATIVE_FX==='0'?'window.__aimNativeFxOff=true;\n':'')+s;value=Buffer.isBuffer(value)?Buffer.from(after):after;
+ if(process.env.AIM_NATIVE_RENDER==='1'&&/site[\\/]local[\\/]threaded-game-bridge\.mjs$/.test(file)){
+  const s=value.toString('utf8');const after='window.__aimNativeRenderOn=true;\n'+(process.env.AIM_NATIVE_FX==='0'?'window.__aimNativeFxOff=true;\n':'')+s;value=Buffer.from(after);
  }
  return value;
-};
+}
 const {app}=require('electron');
 // native-render-v1: start the Godot display (previews/native-godot/godot/live.tscn) next to the game; it waits off-screen
 // and covers the screen only while a round runs. AIM_NATIVE_METHOD / AIM_NATIVE_DRIVER pick its renderer (default Mobile, D3D12).
@@ -136,10 +136,6 @@ if(process.env.AIM_NATIVE_RENDER==='1'){
   const stop=()=>{try{child.kill()}catch{}};app.on('will-quit',stop);process.on('exit',stop);
  });
 }
-// shared-mouse-v1 (14 Nov 2026): lets the page hand mouse movement to the game worker through shared memory
-// (threaded-game-bridge.mjs / worker-game-entry.mjs). Without it SharedArrayBuffer is undefined (page is not
-// cross-origin isolated) and the bridge keeps posting one message per mouse event.
-app.commandLine.appendSwitch('enable-features','SharedArrayBuffer');
 app.on('browser-window-created',(_event,win)=>{
  if(!PACKAGED)win.webContents.on('page-title-updated',event=>{event.preventDefault();win.setTitle('openVaim — Worker Test')});
  if(process.env.AIM_WORKER_PROBE==='1'){
@@ -157,4 +153,4 @@ if(process.env.AIM_NATIVE_RENDER==='1'){const from='backgroundColor: "#0f1923",'
 if(process.env.AIM_NATIVE_RENDER==='1'){const from='const allowed = ALWAYS_ALLOWED.has(protocol) || isLocal(details.url);';assert.equal(main.split(from).length,2,'native request filter patch');main=main.replace(from,"const allowed = ALWAYS_ALLOWED.has(protocol) || isLocal(details.url) || details.url.startsWith('ws://127.0.0.1:8146/');");}
 // Diagnostic runs can coexist with the user's normal test game. Launcher default stays 8137.
 if(process.env.AIM_WORKER_PROBE==='1'&&/^\d{4,5}$/.test(process.env.AIM_WORKER_PROBE_PORT??''))main=main.replace('process.env.AIM_PORT = "8137";',`process.env.AIM_PORT = ${JSON.stringify(process.env.AIM_WORKER_PROBE_PORT)};`);
-const compiled=new Module(file,module);compiled.filename=file;compiled.paths=Module._nodeModulePaths(__dirname);compiled._compile(main,file);
+const compiled=new Module(file,module);compiled.filename=file;compiled.paths=Module._nodeModulePaths(__dirname);compiled.patchWorkerAsset=patchWorkerAsset;compiled._compile(main,file);

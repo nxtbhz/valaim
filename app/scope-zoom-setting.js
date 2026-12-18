@@ -17,6 +17,7 @@
   const toggleMode = (anchor) => !/hold/i.test(anchor.querySelector(".is-active, [aria-checked=true]")?.textContent ?? "toggle");
 
   function sync() {
+    if (document.pointerLockElement) return;
     for (const anchor of document.querySelectorAll('[data-setting="adsMode"]')) {
       let row = anchor.nextElementSibling?.matches?.(".aim-zoom2-row") ? anchor.nextElementSibling : null;
       if (!row) {
@@ -47,8 +48,13 @@
     }
   }
   let queued = false;
-  const later = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; sync(); }); };
+  const later = () => { if (queued || document.pointerLockElement) return; queued = true; requestAnimationFrame(() => { queued = false; sync(); }); };
   if (window.__aimWatchPage) window.__aimWatchPage(later, { childList: true, subtree: true });
-  document.addEventListener("click", () => setTimeout(sync, 30), true);
+  let timer;
+  document.addEventListener("click", () => {
+    if (document.pointerLockElement) return;
+    clearTimeout(timer);
+    timer = setTimeout(sync, 30);
+  }, true);
   sync();
 })();

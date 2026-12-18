@@ -47,11 +47,26 @@ export function createJettAudio({ensure,settings}){
   warm(){razeKit.warm().catch(e=>console.warn('Raze kit audio:',e));raze.warm().catch(e=>console.warn('Raze audio:',e));neon.warm().catch(e=>console.warn('Neon audio:',e));reyna.warm().catch(e=>console.warn('Reyna audio:',e));iso.warm().catch(e=>console.warn('Iso audio:',e));if(disposed||!enabled())return Promise.resolve();const a=ensure();return a?warmJettAudio(a.context):Promise.resolve();},
   phase(phase){raze.phase(phase);neon.phase(phase);if(phase!=='running')razeKit.clear(),neonHud.hide(),chamberHud.hide(),reynaHud.hide(),isoHud.hide(),duelHud.hide(),waveHud.hide(),reyna.clear(),iso.clear(),ultAudio.clear();if(phase!=='running'||!enabled())clear(false);},
   observe(snapshot,events=[]){
-   globalThis.__aimPlayerAgent=snapshot.raze?'raze':snapshot.iso?'iso':snapshot.reyna?'reyna':snapshot.neon?'neon':snapshot.chamber?'chamber':snapshot.jett?'jett':null;/* minimap-agent-v1 */
-   raze.observe(snapshot);if(!disposed)try{razeKit.observe(snapshot,events);}catch(e){razeKit.failed??=(console.warn('Raze kit:',e),true);}neon.observe(snapshot,events);reyna.observe(snapshot,events);iso.observe(snapshot,events);ultAudio.observe(snapshot.isoDuel);if(!disposed)try{duelHud.update(snapshot.isoDuel,events,snapshot.player);/* iso-record-v1 */}catch(e){duelHud.failed??=(console.warn('ISO ULT HUD:',e),true);}if(!disposed)try{isoHud.update(snapshot.iso,snapshot.player,snapshot.tick);}catch(e){isoHud.failed??=(console.warn('Iso HUD:',e),true);}if(!disposed)try{neonHud.update(snapshot.neon,snapshot.tick);}catch(e){neonHud.failed??=(console.warn('Neon HUD:',e),true);}
-   if(!disposed)try{chamberHud.update(snapshot.chamber,snapshot.tick);}catch(e){chamberHud.failed??=(console.warn('Chamber HUD:',e),true);}
-   if(!disposed)try{reynaHud.update(snapshot.reyna,snapshot.player,snapshot.tick);}catch(e){reynaHud.failed??=(console.warn('Reyna HUD:',e),true);}
-   if(!disposed)try{waveHud.update(snapshot.waves);}catch(e){waveHud.failed??=(console.warn('Wave HUD:',e),true);}
+   this.observeSounds(snapshot,events);
+   this.observeHud(snapshot,events);
+  },
+  observeHud(snapshot,events=[],record=true){
+   if(disposed)return;
+   globalThis.__aimPlayerAgent=snapshot.raze?'raze':snapshot.iso?'iso':snapshot.reyna?'reyna':snapshot.neon?'neon':snapshot.chamber?'chamber':snapshot.jett?'jett':null;
+   raze.observeHud(snapshot);
+   try{razeKit.observeHud(snapshot);}catch(e){razeKit.failed??=(console.warn('Raze kit HUD:',e),true);}
+   try{duelHud.update(snapshot.isoDuel,events,snapshot.player,record);}catch(e){duelHud.failed??=(console.warn('ISO ULT HUD:',e),true);}
+   try{isoHud.update(snapshot.iso,snapshot.player,snapshot.tick);}catch(e){isoHud.failed??=(console.warn('Iso HUD:',e),true);}
+   try{neonHud.update(snapshot.neon,snapshot.tick);}catch(e){neonHud.failed??=(console.warn('Neon HUD:',e),true);}
+   try{chamberHud.update(snapshot.chamber,snapshot.tick);}catch(e){chamberHud.failed??=(console.warn('Chamber HUD:',e),true);}
+   try{reynaHud.update(snapshot.reyna,snapshot.player,snapshot.tick);}catch(e){reynaHud.failed??=(console.warn('Reyna HUD:',e),true);}
+   try{waveHud.update(snapshot.waves);}catch(e){waveHud.failed??=(console.warn('Wave HUD:',e),true);}
+  },
+  recordDuel(duel,player,events){duelHud.record(duel,events,player);},
+  observeSounds(snapshot,events=[]){
+   raze.observeSounds(snapshot);
+   try{razeKit.observeSounds(snapshot,events);}catch(e){razeKit.failed??=(console.warn('Raze kit audio:',e),true);}
+   neon.observe(snapshot,events);reyna.observe(snapshot,events);iso.observe(snapshot,events);ultAudio.observe(snapshot.isoDuel);
    if(disposed)return;if(snapshot.tick<lastTick)clear();lastTick=snapshot.tick;
    const p=snapshot.player,tick=snapshot.tick;
    if(!snapshot.jett||p.health!==undefined&&p.health<=0){clear(false);return;}

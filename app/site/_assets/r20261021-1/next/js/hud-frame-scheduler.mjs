@@ -3,7 +3,7 @@
 // more key-to-screen delay on the low-latency canvas (docs/display-pacing-2026-10-31.md).
 // Physics/rendering and mouse input keep their original scheduling.
 import { recordHudWork } from './performance-diagnostics.mjs';
-const HUD_INTERVAL_MS = 8;
+const HUD_INTERVAL_MS = 16;
 export function createHudFrameScheduler(
   request = callback => setTimeout(() => callback(performance.now()), HUD_INTERVAL_MS),
   cancel = id => clearTimeout(id),

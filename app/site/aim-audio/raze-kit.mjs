@@ -15,8 +15,11 @@ export function createRazeKitFeedback({ensure,settings}){
  async function save(run){try{const r=await fetch('/api/local/raze-run',{method:'POST',headers:{'content-type':'application/json','x-aim-local':'1'},body:JSON.stringify(run)});if(!r.ok)throw Error(r.status);total=(await r.json()).count;failed=''}catch(e){failed='RUN NOT SAVED';console.warn('Raze run:',e)}last=''}
  return{
   warm(){const a=ensure();return a?warm(a.context):Promise.resolve()},
-  observe(snapshot,events=[]){
-   const s=snapshot.raze;for(const e of events){const k=e.kind+':'+e.tick;if(!(e.kind in KIND)&&e.kind!=='razeRun')continue;if(seen.has(k))continue;seen.add(k);if(seen.size>96)for(const x of[...seen].slice(0,48))seen.delete(x);if(e.kind==='razeRun'){save(e.run);continue}for(const[n,l]of KIND[e.kind])play(n,l,e.position,snapshot.player)}
+  observeSounds(snapshot,events=[]){
+   for(const e of events){const k=e.kind+':'+e.tick;if(!(e.kind in KIND)&&e.kind!=='razeRun')continue;if(seen.has(k))continue;seen.add(k);if(seen.size>96)for(const x of[...seen].slice(0,48))seen.delete(x);if(e.kind==='razeRun'){save(e.run);continue}for(const[n,l]of KIND[e.kind])play(n,l,e.position,snapshot.player)}
+  },
+  observeHud(snapshot){
+   const s=snapshot.raze;
    if(!s||(snapshot.player?.health??100)<=0||typeof document==='undefined'){hide();return}
    if(!root)build();if(!root.isConnected||!root.parentElement?.matches('.al-hud')){const h=[...document.querySelectorAll('.al-hud')].find(e=>e.isConnected&&e.getClientRects().length);if(!h){root.remove();return}h.append(root);last=''}
    if(!labels||snapshot.tick-labelAt>64||snapshot.tick<labelAt){labels=[key('razeBlastPack','KeyQ','updraft'),key('razeShowstopper','KeyX','bladestorm'),key('reload','KeyR')];labelAt=snapshot.tick}

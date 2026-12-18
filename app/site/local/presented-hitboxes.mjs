@@ -1,40 +1,62 @@
-// Shots resolve against the target transforms in the presented frame. Keep the
-// simulation actor separate: health, shields and damage still belong to it.
-const MAX_AGE_MS=250,MAX_FRAMES=64;
-let owner=null,frames=[],pressAt=null;
+// Keep a short history for input delivered after a newer frame, including in the worker.
+export const PRESENTED_FRAME_LIMIT=8;
+const MAX_AGE_MS=50;
+const ZERO_OFFSET={x:0,y:0,z:0};
 const epoch=()=>performance.timeOrigin+performance.now();
-export function markPresentedPress(at){pressAt=Number.isFinite(at)?at:epoch();}
-export function consumePresentedPress(){pressAt=null;}
+let owner=null;
+const frames=[];
+
+export function presentedInputTime(event){
+ const stamp=event.aimInputAt??event.timeStamp;
+ return Number.isFinite(stamp)?(stamp>1e12?stamp:performance.timeOrigin+stamp):epoch();
+}
+
 export function beginPresentedFrame(nextOwner,tick){
- if(owner!==nextOwner){owner=nextOwner;frames=[];}
+ if(owner!==nextOwner||frames.at(-1)?.tick>tick){owner=nextOwner;frames.length=0;}
  return {owner:nextOwner,tick,targets:new Map(),at:0};
 }
 export function addPresentedTarget(frame,actor,position,yaw,pose){
- frame.targets.set(actor.id,{actor,position:{x:position.x,y:position.y,z:position.z},yaw,pose:typeof pose==='function'?pose:pose?new Float32Array(pose):null});/* presented-lazy-v1: a function = shapes built on first read */
+ frame.targets.set(actor.id,{actor,position:{x:position.x,y:position.y,z:position.z},yaw,pose});
 }
 export function finishPresentedFrame(frame){
- if(frame.owner!==owner)return;frame.at=epoch();frames.push(frame);
- while(frames.length>MAX_FRAMES||frames.length>1&&frame.at-frames[0].at>MAX_AGE_MS)frames.shift();
+ if(frame.owner!==owner)return;
+ frame.at=epoch();
+ while(frames.length&&(frames.length>=PRESENTED_FRAME_LIMIT||frame.at-frames[0].at>MAX_AGE_MS))frames.shift();
+ frames.push(frame);
 }
-export function clearPresentedFrames(which){if(which===owner){frames=[];owner=null;pressAt=null;}}
-export function presentedTargetsForShot(liveActors,clone){
- const now=epoch(),at=pressAt!==null&&now-pressAt>=0&&now-pressAt<=MAX_AGE_MS?pressAt:now;
- let frame=null;for(let i=frames.length-1;i>=0;i--)if(frames[i].at<=at){frame=frames[i];break;}
- if(!frame||now-frame.at>MAX_AGE_MS)return liveActors.map(actor=>({actor,pose:clone(actor)}));
- const targets=liveActors.map(actor=>{
-  const shown=frame.targets.get(actor.id);
-  if(!shown||shown.actor.bornTick!==actor.bornTick||shown.actor.templateId!==actor.templateId)return {actor,pose:clone(actor)};
-  const pose=clone(shown.actor);pose.position={...shown.position};pose.offset={x:0,y:0,z:0};pose.facingYaw=shown.yaw;
-  // Already includes direction blend, crouch, pitch and the displayed stride time.
-  const shownPose=typeof shown.pose==='function'?shown.pose():shown.pose;if(shownPose)pose.__aimPresentedHitboxPose=shownPose;
-  return {actor,pose};
- });
- if(frame.camera)targets.__aimPresentedOrigin={...frame.camera};
- return targets;
+export function clearPresentedFrames(which){
+ if(which===owner){frames.length=0;owner=null;}
 }
-// The page's native event timestamp is also forwarded through the worker bridge.
-if(typeof document!=='undefined')document.addEventListener('mousedown',e=>{
- if(e.button!==0)return;
- const t=e.aimInputAt??(e.timeStamp>1e12?e.timeStamp:performance.timeOrigin+e.timeStamp);
- markPresentedPress(t);
-},{capture:true});
+
+const sameActor=(a,b)=>a.id===b.id&&a.bornTick===b.bornTick&&a.templateId===b.templateId;
+
+// Preserve start-of-tick state for actors without a displayed pose before spawners and AI run.
+export function preparePresentedShot(liveActors,clone,inputAt,tick){
+ const now=epoch(),at=Number.isFinite(inputAt)&&now-inputAt<=MAX_AGE_MS?inputAt:now;
+ let frame=null;
+ for(let i=frames.length-1;i>=0;i--){
+  const candidate=frames[i];
+  if(now-candidate.at>MAX_AGE_MS)break;
+  if(candidate.at<=at&&candidate.tick<tick){frame=candidate;break;}
+ }
+ const targets=[];
+ for(const actor of liveActors){
+  if(!actor.alive)continue;
+  const shown=frame?.targets.get(actor.id);
+  if(shown&&sameActor(shown.actor,actor))targets.push({actor,shown,fallback:null});
+  else if(actor.visible)targets.push({actor,shown:null,fallback:clone(actor)});
+ }
+ return {origin:frame?.camera,targets};
+}
+
+export function presentedTargetsForShot({origin,targets}){
+ const actors=[];
+ for(const {actor,shown,fallback} of targets){
+  const pose=shown?.actor??fallback;
+  if(!actor.alive||!sameActor(pose,actor))continue;
+  // The hitscan resolves the pose only after the actual pellet ray passes its broad phase.
+  actors.push(shown?{...pose,position:shown.position,offset:ZERO_OFFSET,
+   facingYaw:shown.yaw,__aimPresentedHitboxPose:shown.pose}:pose);
+ }
+ return {origin,actors};
+}

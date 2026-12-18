@@ -11,6 +11,27 @@ const GROUPS = { equip: 1, bar: 2, air: 5, slide: 7, 'slide-whoosh': 6, 'slide-s
 export const NEON_AUDIO_FILES = Object.entries(GROUPS).flatMap(([name, n]) => n === 1 ? [name] : Array.from({ length: n }, (_, i) => `${name}-${i + 1}`));
 // Step clock: the game's own footstep generator (accumulate while speed >= 0.6 x run speed, one step per 0.29 s).
 const RUN_SPEED = 5.4, STEP_SECONDS = .29, STEP_FROM = .6 * RUN_SPEED, TICK = 1 / 128;
+export function createNeonStepClock() {
+ let lastTick=-1,clock=0;
+ function reset(){lastTick=-1;clock=0;}
+ return {reset,update(snapshot,enabled){
+  const n=snapshot.neon,p=snapshot.player;
+  if(!n||(p?.health??100)<=0){reset();return false;}
+  if(snapshot.tick<lastTick)reset();
+  const dt=lastTick<0?TICK:Math.max(0,snapshot.tick-lastTick)*TICK;
+  lastTick=snapshot.tick;
+  if(!enabled)return false;
+  const speed=Math.hypot(p?.velocity?.x??0,p?.velocity?.y??0);
+  if(n.airborne||n.sliding||n.crouching||speed<STEP_FROM){
+   clock=Math.max(0,clock-dt);
+   return false;
+  }
+  clock+=dt;
+  if(clock<STEP_SECONDS)return false;
+  clock-=STEP_SECONDS;
+  return true;
+ }};
+}
 const LEVEL = { equip: .38, bar1: .16, bar2: .07, slide: .3, whoosh: .26, concrete: .24, skid: .14, air: .26, jump: .24, land: .3, run: .16, sprint: .2 };
 
 const bytes = new Map(), contexts = new WeakMap();
@@ -27,7 +48,8 @@ const picked = () => { try { return globalThis.localStorage?.getItem('aim-agent'
 
 export function createNeonAudio({ ensure, settings }) {
   const voices = new Set(), loops = new Map(), last = {}, played = {};
-  let prev = null, stepClock = 0, lastTick = -1, disposed = false;
+  const steps=createNeonStepClock();
+  let prev = null, lastTick = -1, disposed = false;
   const enabled = () => { const s = settings(); return s.enabled !== false && s.volume > 0; };
   const pick = group => { const n = GROUPS[group]; if (n === 1) return group; let i = Math.floor(Math.random() * n); if (n > 1 && i === last[group]) i = (i + 1) % n; last[group] = i; return `${group}-${i + 1}`; };
   function play(name, level, loopKey = null) {
@@ -45,7 +67,7 @@ export function createNeonAudio({ ensure, settings }) {
   const one = (group, level, tag) => { const v = play(pick(group), level); if (v && tag) v.tag = tag; return v; };
   const loop = (key, name, level) => loops.get(key) ?? play(name, level, key);
   const stopLoop = (key, seconds = .25) => loops.get(key)?.fade(seconds);
-  function clear(reset = true) { for (const v of [...voices]) v.finish(true); loops.clear(); if (reset) { prev = null; stepClock = 0; lastTick = -1; } }
+  function clear(reset = true) { for (const v of [...voices]) v.finish(true); loops.clear(); if (reset) { prev = null; steps.reset(); lastTick = -1; } }
   const hide = () => { if (document.hidden) clear(false); };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', hide);
   return {
@@ -56,7 +78,8 @@ export function createNeonAudio({ ensure, settings }) {
       const n = snapshot.neon, p = snapshot.player;
       if (!n || p?.health !== undefined && p.health <= 0) { if (voices.size) clear(); prev = null; return; }
       if (snapshot.tick < lastTick) clear();
-      const dt = lastTick < 0 ? TICK : Math.max(0, snapshot.tick - lastTick) * TICK; lastTick = snapshot.tick;
+      lastTick = snapshot.tick;
+      const step = snapshot.neonStep ?? steps.update(snapshot,enabled());
       if (!enabled()) { clear(false); return; }
       if (prev) {
         if (n.equipAt !== null && n.equipAt !== prev.equipAt) one('equip', LEVEL.equip);
@@ -72,12 +95,7 @@ export function createNeonAudio({ ensure, settings }) {
       }
       // Bar loop sits on Buff_Sprinter_E_Sprint_SpeedBoost: it starts when the sprint does (after the 0.6 s equip).
       if (n.sprinting) { loop('bar1', 'bar-1', LEVEL.bar1); loop('bar2', 'bar-2', LEVEL.bar2); } else { stopLoop('bar1'); stopLoop('bar2'); }
-      // Step foley on the game's footstep clock, only on the ground, not sliding or crouched.
-      const speed = Math.hypot(p?.velocity?.x ?? 0, p?.velocity?.y ?? 0);
-      if (!n.airborne && !n.sliding && !n.crouching && speed >= STEP_FROM) {
-        stepClock += dt;
-        if (stepClock >= STEP_SECONDS) { stepClock -= STEP_SECONDS; one(n.sprinting ? 'sprint' : 'run', n.sprinting ? LEVEL.sprint : LEVEL.run); }
-      } else stepClock = Math.max(0, stepClock - dt);
+      if(step) one(n.sprinting ? 'sprint' : 'run', n.sprinting ? LEVEL.sprint : LEVEL.run);
       prev = { equipAt: n.equipAt, sliding: n.sliding, airborne: n.airborne };
     },
     clear,

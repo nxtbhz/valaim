@@ -12,7 +12,7 @@
   let shell = null;
   function sync() {
     const body = document.body;
-    if (!body) return;
+    if (!body || document.pointerLockElement) return;
     if (!shell?.isConnected) shell = document.querySelector(".al-trainer-shell");
     const active = !!shell?.classList.contains("al-session-active");
     set(body, "es-session-active", active); // was body:has(.al-trainer-shell.al-session-active)
@@ -34,6 +34,8 @@
     // was :has(> .es-share) > .pw-lock (lobby only; skipped while a round runs)
     if (!active) for (const share of document.querySelectorAll(".es-share")) set(share.parentElement, "es-has-share", true);
   }
-  new MutationObserver(sync).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  const options = { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] };
+  if (window.__aimWatchPage) window.__aimWatchPage(sync, options);
+  else new MutationObserver(sync).observe(document.documentElement, options);
   sync();
 })();

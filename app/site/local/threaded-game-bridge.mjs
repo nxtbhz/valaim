@@ -29,7 +29,7 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
  const smoothAimOn=()=>{try{return localStorage.getItem('aim-smooth-aim-v1')==='on'}catch{return false}};let mouseRetime=smoothAimOn();
  const mouseRing=(()=>{try{if(typeof SharedArrayBuffer!=='function')return null;const N=1024,sab=new SharedArrayBuffer(16+N*32);return{N,sab,idx:new Int32Array(sab,0,4),slot:new Float64Array(sab,16,N*4)}}catch{return null}})();
  let disposed=false,ready=false,prepared=false,id=0,replay=null,audio=null,latestReport=null,lastScene=null,paced=true,mapCulling=false;
- const pending=new Map(),listeners=[],fx=new Map(),lastInputs=new Map(),subscriptions=new Set();
+ const pending=new Map(),listeners=[],fx=new Map(),subscriptions=new Set();
  let resolveReady,rejectReady;const started=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject});started.catch(()=>{});
  const badge=document.createElement('div');badge.textContent='WORKER TEST · starting';Object.assign(badge.style,{position:'absolute',right:'12px',top:'12px',zIndex:90,padding:'5px 9px',background:'#10251ee6',color:'#91f2bb',font:'11px sans-serif',pointerEvents:'none'});host.appendChild(badge);
  const error=message=>{badge.textContent='WORKER TEST · '+message;badge.style.background='#561a24';console.error('Worker game:',message)};
@@ -42,7 +42,7 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
  };
  const releaseRecordingClock=recordingClock.subscribe(rate=>send({type:'recording-speed',rate}));listeners.push(releaseRecordingClock);
  const progressRecovery=createWorkerProgressRecovery({send});
- function request(method,args=[],extra={}){if(disposed||failed)return Promise.reject(failed??new DOMException('Worker disposed','AbortError'));const key=++id;const promise=new Promise((resolve,reject)=>pending.set(key,{resolve,reject}));try{send({type:'command',id:key,method,args:plain(args),...extra})}catch(e){pending.get(key).reject(e);pending.delete(key)}return promise;}
+ function request(method,args=[],extra={}){if(disposed||failed)return Promise.reject(failed??new DOMException('Worker disposed','AbortError'));flushInputs();const key=++id;const promise=new Promise((resolve,reject)=>pending.set(key,{resolve,reject}));try{send({type:'command',id:key,method,args:plain(args),...extra})}catch(e){pending.get(key).reject(e);pending.delete(key)}return promise;}
  function fail(message){if(failed||disposed)return;failed=new Error(message);error(message);rejectReady(failed);for(const item of pending.values())item.reject(failed);pending.clear();worker.terminate();}
  const notify=(method,args=[])=>{request(method,args).catch(e=>{if(e.name!=='AbortError')error(e.message)})};
  const storage=()=>{const values={};for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key)values[key]=localStorage.getItem(key)}return values};
@@ -52,13 +52,45 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
  function mergeOutputs(values){for(const[k,value]of Object.entries(values??{})){const ref=settings[k];if(!ref)continue;if(value&&typeof value==='object'&&ref.current&&typeof ref.current==='object'&&!Array.isArray(value)){Object.assign(ref.current,value)}else ref.current=value;}}
  const on=(target,type,handler,options)=>{target.addEventListener(type,handler,options);listeners.push(()=>target.removeEventListener(type,handler,options))};
  const size=()=>({width:Math.max(1,host.clientWidth),height:Math.max(1,host.clientHeight),dpr:devicePixelRatio||1});
- function syncInputs(){const delta={};for(const k of inputs){if(!settings[k])continue;const value=plain(settings[k].current),serialized=JSON.stringify(value);if(k==='keybinds')configureRecordingKey(value);if(lastInputs.get(k)!==serialized){lastInputs.set(k,serialized);delta[k]=value;if(k==='frameMode'){const next=value!=='unlimited';if(next!==paced){paced=next;send({type:'presentation',paced});}}}}if('phase'in delta)progressRecovery.phase(delta.phase);if(Object.keys(delta).length)send({type:'settings',values:delta});}
+ const dirtyInputs=new Set();
+ let queuedInputs=false, inboundPhase=false;
+ function flushInputs(){
+  queuedInputs=false;
+  if(!dirtyInputs.size)return;
+  const values={};
+  for(const key of dirtyInputs) values[key]=plain(settings[key].current);
+  dirtyInputs.clear();
+  if('keybinds' in values)configureRecordingKey(values.keybinds);
+  if('phase' in values)progressRecovery.phase(values.phase);
+  if('frameMode' in values){
+   const next=values.frameMode!=='unlimited';
+   if(next!==paced){paced=next;send({type:'presentation',paced});}
+  }
+  send({type:'settings',values});
+ }
+ function watchInputs(){
+  for(const key of inputs){
+   const ref=settings[key];
+   if(!ref)continue;
+   const stop=options.watchSetting(()=>ref.current,()=>{
+    if(key==='phase'&&inboundPhase)return;
+    dirtyInputs.add(key);
+    if(!queuedInputs){queuedInputs=true;queueMicrotask(flushInputs);}
+   },{deep:true,flush:'sync'});
+   listeners.push(stop);
+  }
+ }
  async function lock(){if(document.pointerLockElement===canvas)return;await canvas.requestPointerLock({unadjustedMovement:true}).catch(async e=>{if(e.name==='NotSupportedError')return canvas.requestPointerLock();throw e});}
  function openingLoadout(){try{return plain(settings.openingLoadout?.current?.(lastScene)??[])}catch{return[]}}
  async function begin(method){try{window.__aimDesktop?.fullscreen?.();const locking=lock().catch(()=>false);await started;await locking;send({type:'event',event:'pointerlockchange',data:{locked:document.pointerLockElement===canvas}});if(method==='restart')await request('setOpening',[openingLoadout()]);return await request(method)}catch(e){error(e.message);throw e}}
  const audioReady=import(runtimeURL).then(module=>{if(disposed)throw new DOMException('Worker disposed','AbortError');audio=new module.__workerGameAudio(settings.audio);return audio});audioReady.catch(e=>{if(!disposed)error('Audio: '+e.message)});
  const restoreAudio=value=>{if(value?.$workerAudio)return audio;if(Array.isArray(value))return value.map(restoreAudio);return value};
  async function audioCall(message){await audioReady;if(disposed||failed)return;let target=message.domain==='audio'?audio:window[message.domain];const parts=message.method.split('.');for(const key of parts.slice(0,-1))target=target?.[key];const name=parts.at(-1),args=(message.args??[]).map(restoreAudio);if(typeof target?.[name]==='function')return target[name](...args);if(name==='ready')return target?.ready;}
+ function drawAbilityHud(abilities){
+  if(!abilities||!audio)return;
+  for(const args of abilities.recordings)audio.jettAudio.recordDuel(...args);
+  if(abilities.state)audio.jettAudio.observeHud(abilities.state,undefined,false);
+ }
  worker.onmessage=async({data:m})=>{
   if(m.type==='performance'){window.__aimPerformanceMeter?.receive(m.packet);return;}
   if(m.type==='vm-pose-result'){window.__aimVmPoseNoteShow?.(m.saved?'Gun pose saved':'Gun pose NOT saved: '+m.error);return;}/* vm-pose-recorder-v1 */
@@ -66,7 +98,9 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
   if(m.type==='scheduler-pulse-ack'){progressRecovery.acknowledge();return;}
   if(m.type==='ready'){ready=true;badge.textContent='WORKER TEST · rendering off main thread';resolveReady();return;}
   if(m.type==='reply'){const item=pending.get(m.id);if(!item)return;pending.delete(m.id);if(m.error){const e=new Error(m.error.message);e.name=m.error.name??'Error';if(m.error.stack){e.workerStack=m.error.stack;e.stack=m.error.stack+'\n--- Host request ---\n'+e.stack;}item.reject(e)}else item.resolve(m.value);return;}
+  if(m.type==='ability-hud-flush'){drawAbilityHud(m.abilities);return;}
   if(m.type==='batch'){
+   drawAbilityHud(m.abilities);
    if(m.frames?.some(frame=>frame.running))progressRecovery.progress();
    mergeOutputs(m.refs);if(m.hud)callbacks.onHud?.(m.hud);
    for(const frame of m.frames??[])window.__aimRenderComplete?.(frame.at-performance.timeOrigin,frame.running);
@@ -77,7 +111,7 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
   // Studio copycat recording (copycat-jett-v1): the game records in the worker; keep the same
   // window.__aimStudioTake the page-side studio-launch.js reads when you leave the recording.
   if(m.type==='studio-take'){let t=window.__aimStudioTake;if(m.reset||!t||t.scene!==m.scene)t=window.__aimStudioTake={scene:m.scene,dt:m.dt,ticks:[],smokes:{},last:0};for(let i=0;i+1<m.rows.length;i+=2)t.ticks[m.rows[i]]=m.rows[i+1];for(let i=0;i+1<(m.smokes?.length??0);i+=2){if(m.smokes[i+1])t.smokes[m.smokes[i]]=m.smokes[i+1];else delete t.smokes[m.smokes[i]];}t.last=m.last;return;}
-  if(m.type==='callback'){if(m.method==='onPhaseChange'){settings.phase.current=m.args[0];lastInputs.set('phase',JSON.stringify(m.args[0]));progressRecovery.phase(m.args[0]);}if(m.method==='onRoundComplete')replay=m.replay??null;if(m.method==='onWorkerLowLatency')globalThis.__aimWorkerLowLatency=m.args[0];callbacks[m.method]?.(...m.args);return;}
+  if(m.type==='callback'){if(m.method==='onPhaseChange'){dirtyInputs.delete('phase');inboundPhase=true;try{settings.phase.current=m.args[0];}finally{inboundPhase=false;}progressRecovery.phase(m.args[0]);}if(m.method==='onRoundComplete')replay=m.replay??null;if(m.method==='onWorkerLowLatency')globalThis.__aimWorkerLowLatency=m.args[0];callbacks[m.method]?.(...m.args);return;}
   if(m.type==='progress'){pending.get(m.id)?.report?.(...m.args);return;}
   if(m.type==='audio-batch'){for(const call of m.calls)audioCall(call).catch(e=>console.warn('Worker audio',e));return;}
   if(m.type==='audio'||m.type==='audio-request'){try{const value=await audioCall(m);if(m.type==='audio-request')send({type:'host-reply',id:m.id,value:typeof value==='boolean'?value:null});}catch(e){if(m.type==='audio-request')send({type:'host-reply',id:m.id,error:{name:e.name,message:e.message}});else console.warn('Worker audio',e)}return;}
@@ -92,14 +126,14 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
  };
  worker.onerror=e=>{fail(e.message)};
  const engine={
-  async prepareScenario(report=()=>{},signal,resume=false){await started;refreshPreferences();syncInputs();const key=id+1;const promise=request(resume?'prepareResume':'prepareScenario',[],{signalId:key});const item=pending.get(key);if(item)item.report=report;const abort=()=>send({type:'abort',id:key});signal?.addEventListener('abort',abort,{once:true});try{if(signal?.aborted){abort();throw new DOMException('Preparation cancelled','AbortError')}await promise;if(!resume)prepared=true;}finally{signal?.removeEventListener('abort',abort)}},
+  async prepareScenario(report=()=>{},signal,resume=false){await started;refreshPreferences();const key=id+1;const promise=request(resume?'prepareResume':'prepareScenario',[],{signalId:key});const item=pending.get(key);if(item)item.report=report;const abort=()=>send({type:'abort',id:key});signal?.addEventListener('abort',abort,{once:true});try{if(signal?.aborted){abort();throw new DOMException('Preparation cancelled','AbortError')}await promise;if(!resume)prepared=true;}finally{signal?.removeEventListener('abort',abort)}},
   prepareResume(report,signal){return engine.prepareScenario(report,signal,true)},
   consumePreparedScene(){const result=prepared;prepared=false;return result},
   loadScene(doc){lastScene=doc;prepared=false;refreshPreferences();notify('loadScene',[doc,openingLoadout()])},
   start:()=>begin('start'),restart:()=>begin('restart'),buy:weapon=>request('buy',[weapon]),
   finishReplay(){const result=replay;replay=null;return result},
  };
- for(const method of methods)engine[method]=(...args)=>{if(method==='rebuildScene'){prepared=false;notify('setOpening',[openingLoadout()])}/* aim-cursor-race: the round-complete code asks for the cursor before it sets the new phase; send the phase first, or the worker still sees "running" and cancels the release */if(method==='releaseCursorWhenIdle'){setTimeout(()=>{if(disposed||failed)return;syncInputs();notify(method,args)},0);return}notify(method,args)};
+ for(const method of methods)engine[method]=(...args)=>{if(method==='rebuildScene'){prepared=false;notify('setOpening',[openingLoadout()])}/* aim-cursor-race: the round-complete code asks for the cursor before it sets the new phase; send the phase first, or the worker still sees "running" and cancels the release */if(method==='releaseCursorWhenIdle'){setTimeout(()=>{if(disposed||failed)return;notify(method,args)},0);return}notify(method,args)};
  const editable=target=>target?.closest?.('input,textarea,select,[contenteditable="true"]');
  on(window,'keydown',e=>{if(e.ctrlKey&&e.shiftKey&&e.code==='KeyJ'&&!e.repeat)send({type:'vm-pose-request'});},true);/* vm-pose-recorder-v1 */
  on(window,'keydown',e=>{if(e.code!=='F8'||e.repeat||editable(e.target))return;e.preventDefault();paced=!paced;send({type:'presentation',paced});});
@@ -107,17 +141,18 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
  on(window,'aim-smooth-aim-change',()=>{const next=smoothAimOn();if(next===mouseRetime)return;mouseRetime=next;send({type:'mouse-retime',enabled:mouseRetime});});
  on(window,'aim-map-culling-change',()=>{const want=__aimCullWant();mapCulling=want!=='off';send({type:'map-visibility',mode:want});});
  on(window,'keydown',e=>{if(e.code!=='F9'||e.repeat||editable(e.target))return;e.preventDefault();/* F9 cycles chunks > ranges (Corrode, Haven only) > off */const now=__aimCullWant();const next=now==='chunks'?(__aimRangesPossible?'ranges':'off'):now==='ranges'?'off':'chunks';try{localStorage.setItem('aim-map-culling-v1',next==='off'?'off':'on');if(next!=='off')localStorage.setItem('aim-map-culling-method-v2',next)}catch{}dispatchEvent(new Event('aim-map-culling-change'));badge.textContent='WORKER TEST · map culling '+next+' · F9 to switch';});
- for(const type of ['keydown','keyup','mousedown','mouseup','wheel','contextmenu'])on(document,type,e=>{if(editable(e.target))return;if(e.target===canvas&&(type==='wheel'||type==='contextmenu'))e.preventDefault();send({type:'event',event:type,target:e.target===canvas?'canvas':'document',data:{aimInputAt:e.timeStamp>1e12?e.timeStamp:performance.timeOrigin+e.timeStamp,key:e.key,code:e.code,button:e.button,buttons:e.buttons,deltaY:e.deltaY,repeat:e.repeat,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey,metaKey:e.metaKey}});},{passive:false});
- const pointerType='onpointerrawupdate'in window?'pointerrawupdate':'mousemove';on(document,pointerType,e=>{if(document.pointerLockElement===canvas){const now=performance.now();if(mouseRing){const w=Atomics.load(mouseRing.idx,0);if(w-Atomics.load(mouseRing.idx,1)<mouseRing.N){const o=(w%mouseRing.N)*4;mouseRing.slot[o]=e.movementX;mouseRing.slot[o+1]=e.movementY;mouseRing.slot[o+2]=performance.timeOrigin+e.timeStamp;mouseRing.slot[o+3]=performance.timeOrigin+now;Atomics.store(mouseRing.idx,0,w+1);/* native-render-v5 */if(nativeMouse?.readyState===1){nativeMouseI[1]=w;nativeMouseF[2]=e.movementX;nativeMouseF[3]=e.movementY;nativeMouse.send(nativeMouseB)}return;}}/* mouse-timing-log-v1: how long the event waited on the page before it was forwarded, and when it was sent (epoch ms) */send({type:'event',event:pointerType,data:{movementX:e.movementX,movementY:e.movementY,pointerType:'mouse',aimPageDelayMs:now-e.timeStamp,aimSentAt:performance.timeOrigin+now}})}},{passive:true});
+ for(const type of ['keydown','keyup','mousedown','mouseup','wheel','contextmenu'])on(document,type,e=>{if(editable(e.target))return;if(e.target===canvas&&(type==='wheel'||type==='contextmenu'))e.preventDefault();send({type:'event',event:type,target:e.target===canvas?'canvas':'document',mouseThrough:mouseRing?Atomics.load(mouseRing.idx,0):undefined,data:{aimInputAt:e.timeStamp>1e12?e.timeStamp:performance.timeOrigin+e.timeStamp,key:e.key,code:e.code,button:e.button,buttons:e.buttons,deltaY:e.deltaY,repeat:e.repeat,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey,metaKey:e.metaKey}});},{passive:false});
+ const pointerType='onpointerrawupdate'in window?'pointerrawupdate':'mousemove';on(document,pointerType,e=>{if(document.pointerLockElement===canvas){const now=performance.now();if(mouseRing){const w=Atomics.load(mouseRing.idx,0);if((w-Atomics.load(mouseRing.idx,1)|0)<mouseRing.N){const o=((w>>>0)%mouseRing.N)*4;mouseRing.slot[o]=e.movementX;mouseRing.slot[o+1]=e.movementY;mouseRing.slot[o+2]=performance.timeOrigin+e.timeStamp;mouseRing.slot[o+3]=performance.timeOrigin+now;Atomics.store(mouseRing.idx,0,w+1);/* native-render-v5 */if(nativeMouse?.readyState===1){nativeMouseI[1]=w;nativeMouseF[2]=e.movementX;nativeMouseF[3]=e.movementY;nativeMouse.send(nativeMouseB)}return;}}/* mouse-timing-log-v1: how long the event waited on the page before it was forwarded, and when it was sent (epoch ms) */send({type:'event',event:pointerType,data:{movementX:e.movementX,movementY:e.movementY,pointerType:'mouse',aimPageDelayMs:now-e.timeStamp,aimSentAt:performance.timeOrigin+now}})}},{passive:true});
  on(document,'pointerlockchange',()=>send({type:'event',event:'pointerlockchange',data:{locked:document.pointerLockElement===canvas}}));
  on(document,'visibilitychange',()=>send({type:'event',event:'visibilitychange',data:{visible:!document.hidden}}));
  for(const type of ['focus','blur'])on(window,type,()=>send({type:'event',event:type,target:'window'}));
  const observer=new ResizeObserver(()=>send({type:'resize',size:size()}));observer.observe(host);
- const initial=fullSettings();for(const k of inputs)lastInputs.set(k,JSON.stringify(initial[k]));
+ const initial=fullSettings();
  const surface=canvas.transferControlToOffscreen();send({type:'init',mouseRing:mouseRing?.sab,mouseRingEvent:pointerType,mouseRetime,performanceEnabled:window.__aimPerformanceMeter?.enabled===true,recordingRate:recordingClock.rate,canvas:surface,size:size(),settings:initial,storage:storage(),globals:globals(),runtimeURL,desktop:{shell:'electron',vsync:window.aimDesktop?.vsync??false,version:window.aimDesktop?.version},outputs},[surface]);
  /* start-pacing-v1 (3 Dec 2026): a game started with No frame limit already saved stayed display paced (240 FPS) until the setting changed; tell the worker at start */
  paced=initial.frameMode!=='unlimited';send({type:'presentation',paced});
- const timer=setInterval(()=>{syncInputs();progressRecovery.tick({ready,paced,visible:!document.hidden});},16);
+ watchInputs();
+ const timer=setInterval(()=>progressRecovery.tick({ready,paced,visible:!document.hidden}),16);
  const preparation={engine,async prepare(report,signal){await engine.prepareScenario(report,signal);prepared=true}};window.__aimDrillPreparation=preparation;window.__aimRefreshWorkerPreferences=refreshPreferences;/* aim-worker-storage-event: tell the worker a localStorage key changed in this window (a same-window write fires no 'storage' event), e.g. target colour picked in the Parameters window */window.__aimWorkerStorageEvent=key=>{refreshPreferences();send({type:'event',event:'storage',target:'window',data:{key,newValue:localStorage.getItem(key)}})};/* agent picker: send localStorage (aim-agent) to the worker before a restart */
  /* settings-to-worker-v1: a setting saved on the page (e.g. Settings > Range > Enemy outlines > Outline color) is passed to the game worker right away; before, the worker kept the values it got when it started. Writes that came from the worker itself are not echoed back. */
  const storageChanged=new Set();let storageFlushQueued=false;const flushStorage=()=>{storageFlushQueued=false;if(disposed||failed){storageChanged.clear();return}const values={};for(const key of storageChanged)values[key]=localStorage.getItem(key);const keys=[...storageChanged];storageChanged.clear();send({type:'preferences',storage:values,globals:globals()});for(const key of keys)send({type:'event',event:'storage',target:'window',data:{key,newValue:values[key]}});};

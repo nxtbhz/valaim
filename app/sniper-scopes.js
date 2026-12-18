@@ -67,7 +67,18 @@ context.restore();
  }
  function tick(root,view){if(!root)return undefined;if(!scopedWeapons.has(view.scopeWeapon)||view.scopeWeapon!=='tourdeforce'&&view.scopeWeapon!=='warden'&&!scopeTexture){/* has-classes-v1: only write the class when it changes (was ~109 class writes/s in rounds) */if(root.classList.contains('es-sniper-scope'))root.classList.remove('es-sniper-scope');return undefined;}
   const rawBlend=view.scopePhase==='running'?clamp(view.scopeVisualBlend??view.blend):0,opacity=smoothStep(rawBlend);
-  let record=overlayRecords.get(root);if(!record){const canvas=document.createElement('canvas');canvas.className='es-scope-reference';canvas.setAttribute('aria-hidden','true');root.append(canvas);record={root,canvas,sizeKey:'',dirty:true,lastScale:null,observer:null,layout:null};overlayRecords.set(root,record);record.observer=new ResizeObserver(()=>{record.dirty=true;});record.observer.observe(root);record.layout=new MutationObserver(()=>{record.dirty=true;});for(let parent=root.parentElement;parent;parent=parent.parentElement)record.layout.observe(parent,{attributes:true,attributeFilter:['style','class']});}
+  let record=overlayRecords.get(root);if(!record){const canvas=document.createElement('canvas');canvas.className='es-scope-reference';canvas.setAttribute('aria-hidden','true');root.append(canvas);record={root,canvas,sizeKey:'',dirty:true,lastScale:null,observer:null,layout:null};overlayRecords.set(root,record);record.observer=new ResizeObserver(()=>{record.dirty=true;});record.observer.observe(root);record.layout=new MutationObserver(()=>{record.dirty=true;});
+   record.watchLayout=()=>{
+    record.layout.disconnect();
+    record.dirty=true;
+    if(document.pointerLockElement){
+     const hud=root.closest('.al-hud');
+     if(hud)record.layout.observe(hud,{attributes:true,attributeFilter:['style']});
+     return;
+    }
+    for(let parent=root.parentElement;parent;parent=parent.parentElement)record.layout.observe(parent,{attributes:true,attributeFilter:['style','class']});
+   };
+   document.addEventListener('pointerlockchange',record.watchLayout);record.watchLayout();}
   const isWarden=view.scopeWeapon==='warden';if(record.warden!==isWarden){record.warden=isWarden;record.dirty=true;}if(isWarden&&!record.wardenLoaded&&wardenTexture){record.wardenLoaded=true;record.dirty=true;}const isTour=view.scopeWeapon==='tourdeforce';if(record.tour!==isTour){record.tour=isTour;record.dirty=true;}if(isTour&&!record.tourLoaded&&tourTexture){record.tourLoaded=true;record.dirty=true;}
   if(!root.classList.contains('es-sniper-scope'))root.classList.add('es-sniper-scope');if(opacity>0){paint(record);const zoomScale=1+.12*(1-smoothStep(rawBlend));if(zoomScale!==record.lastScale){record.canvas.style.transform='scale('+zoomScale.toFixed(6)+')';record.lastScale=zoomScale;}}
   return opacity;
@@ -82,5 +93,5 @@ context.restore();
   context.drawImage(previewCache.canvas,0,0);
   return true;
  }
- window.__aimScopeVisual={ready:Promise.all([ready,tourReady,wardenReady]),blend,zoom,tick,draw,dispose(root){const record=overlayRecords.get(root);if(record){record.observer.disconnect();record.layout.disconnect();record.canvas.remove();overlayRecords.delete(root);}},reset(){zoomState=null;},supported:weapon=>scopedWeapons.has(weapon)};
+ window.__aimScopeVisual={ready:Promise.all([ready,tourReady,wardenReady]),blend,zoom,tick,draw,dispose(root){const record=overlayRecords.get(root);if(record){record.observer.disconnect();record.layout.disconnect();document.removeEventListener('pointerlockchange',record.watchLayout);record.canvas.remove();overlayRecords.delete(root);}},reset(){zoomState=null;},supported:weapon=>scopedWeapons.has(weapon)};
 })();
