@@ -21,3 +21,6 @@ Desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
+# Local AI / scratch documentation
+AI_DOCS/
