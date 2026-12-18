@@ -7,7 +7,7 @@
 import {
   AdditiveBlending, NormalBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial,
   RepeatWrapping, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 import { createReaverFx } from '/aim-viewmodel/reaver-fx-material.mjs';
 import { createKogitsuneSim } from '/aim-viewmodel/kogitsune-sim.mjs'; /* kogitsune-v7 */
 

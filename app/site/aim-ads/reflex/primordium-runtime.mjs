@@ -1,4 +1,4 @@
-import {BufferGeometry,Float32BufferAttribute,Mesh,ShaderMaterial,Object3D,Vector3,Vector2,Texture,Matrix4,DoubleSide,NormalBlending,LinearFilter,ClampToEdgeWrapping,RepeatWrapping} from '/studio/vendor/three.module.js';
+import {BufferGeometry,Float32BufferAttribute,Mesh,ShaderMaterial,Object3D,Vector3,Vector2,Texture,Matrix4,DoubleSide,NormalBlending,LinearFilter,ClampToEdgeWrapping,RepeatWrapping} from '/local/three.mjs';
 import {createReflex} from './device-runtime.mjs';
 import {aimFxRotation} from '/_assets/r20261021-1/next/js/CnrSARj_.js';
 const cache=new Map(),base='/aim-viewmodel/';

@@ -1,4 +1,4 @@
-import { Matrix3, Matrix4, Vector3 } from '/studio/vendor/three.module.js';
+import { Matrix3, Matrix4, Vector3 } from '/local/three.mjs';
 
 const clamp = value => Math.max(0, Math.min(1, value));
 const smooth = value => {

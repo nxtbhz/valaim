@@ -1,4 +1,4 @@
-import {Matrix4,Vector3,Quaternion} from '/studio/vendor/three.module.js';
+import {Matrix4,Vector3,Quaternion} from '/local/three.mjs';
 
 // Keep Recon's authored support-arm pose in gun space after native pose sampling.
 // Animation buffers remain untouched; only reload releases the support hand.

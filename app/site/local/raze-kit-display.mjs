@@ -1,6 +1,6 @@
 // World visuals for Raze's own Blast Pack / Showstopper (raze-kit-v1). Satchel mesh + texture are the native ones; the rocket (no mesh in
 // the game), its trail and the blasts come from raze-vfx.mjs (the game's particle systems).
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 import {createRazeVfx} from './raze-vfx.mjs';
 const ROOT='/local/raze-intercept/';
 const decode=(b,C)=>new C(Uint8Array.from(atob(b),v=>v.charCodeAt(0)).buffer);
@@ -26,5 +26,9 @@ export function createRazeKitDisplay(){
   for(const b of s.booms)if(snap.tick-b.tick<40&&snap.tick>=b.tick&&once('b'+b.tick))vfx.satchelBoom(b,b.tick/128,false,!!b.armed);
   const B=s.rocketBoom;if(B&&snap.tick-B.tick<60&&snap.tick>=B.tick&&once('x'+B.tick))vfx.rocketBoom(B,B.tick/128,false);
   vfx.update(now,camera);
+ },dispose(){
+  vfx.dispose?.();done.clear();rocketId=ledId=null;parent?.remove(group);parent=null;group.visible=false;
+  if(pack){group.remove(pack);const mats=new Set();pack.traverse(m=>{if(m.isMesh){m.geometry?.dispose();if(m.material)mats.add(m.material);}});for(const m of mats){m.map?.image?.close?.();m.map?.dispose();m.dispose();}pack=null;}
+  loading=false;
  }};
 }

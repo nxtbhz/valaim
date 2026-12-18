@@ -1,5 +1,5 @@
 import {loadReflex,createReflex} from './device-runtime.mjs';
-import {MeshBasicMaterial} from '/studio/vendor/three.module.js';
+import {MeshBasicMaterial} from '/local/three.mjs';
 import {championsMaterial} from '/aim-viewmodel/champions-materials.mjs';
 let cache;
 export async function loadChampionsReflex(mvp=false){const shared=await (cache??=(async()=>{

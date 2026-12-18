@@ -104,7 +104,7 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
    if(m.frames?.some(frame=>frame.running))progressRecovery.progress();
    mergeOutputs(m.refs);if(m.hud)callbacks.onHud?.(m.hud);
    for(const frame of m.frames??[])window.__aimRenderComplete?.(frame.at-performance.timeOrigin,frame.running);
-   if(m.health){latestReport=m.health;mapCulling=m.health.corrodeRanges?.active?m.health.corrodeRanges.enabled:m.health.mapSections?.enabled??mapCulling;/* aim-map-culling-setting: keep the game on the saved choice */{const want=__aimCullWant();__aimRangesPossible=!!m.health.rangesPossible;const eff=want==='off'?'off':want==='ranges'&&__aimRangesPossible?'ranges':'chunks';if(m.health.cullMode&&m.health.cullMode!==eff)send({type:'map-visibility',mode:want});__aimCullShown=m.health.cullMode?eff:(mapCulling?'on':'off');mapCulling=eff!=='off';}badge.textContent='WORKER TEST · '+m.health.fps+' FPS · '+(paced?'display paced':'unlimited')+' · F8 · culling '+__aimCullShown+' · F9'+(mouseRing?' · smooth aim '+(mouseRetime?'on':'off'):'');}
+   if(m.health){latestReport=m.health;mapCulling=m.health.corrodeRanges?.active?m.health.corrodeRanges.enabled:m.health.mapSections?.enabled??mapCulling;/* aim-map-culling-setting: keep the game on the saved choice */{const want=__aimCullWant();__aimRangesPossible=!!m.health.rangesPossible;const eff=want==='off'?'off':want==='chunks'?'chunks':__aimRangesPossible?'ranges':'off';if(m.health.cullMode&&m.health.cullMode!==eff)send({type:'map-visibility',mode:want});__aimCullShown=m.health.cullMode?eff:(mapCulling?'on':'off');mapCulling=eff!=='off';}badge.textContent='WORKER TEST · '+m.health.fps+' FPS · '+(paced?'display paced':'unlimited')+' · F8 · culling '+__aimCullShown+' · F9'+(mouseRing?' · smooth aim '+(mouseRetime?'on':'off'):'');}
    return;
   }
   if(m.type==='timeline'){globalThis.__aimTimelineSink?.(m.data);return;}
@@ -126,6 +126,7 @@ export function createThreadedGame(host,settings,callbacks,options,runtimeURL){
  };
  worker.onerror=e=>{fail(e.message)};
  const engine={
+  __aimIsWorker:true,
   async prepareScenario(report=()=>{},signal,resume=false){await started;refreshPreferences();const key=id+1;const promise=request(resume?'prepareResume':'prepareScenario',[],{signalId:key});const item=pending.get(key);if(item)item.report=report;const abort=()=>send({type:'abort',id:key});signal?.addEventListener('abort',abort,{once:true});try{if(signal?.aborted){abort();throw new DOMException('Preparation cancelled','AbortError')}await promise;if(!resume)prepared=true;}finally{signal?.removeEventListener('abort',abort)}},
   prepareResume(report,signal){return engine.prepareScenario(report,signal,true)},
   consumePreparedScene(){const result=prepared;prepared=false;return result},

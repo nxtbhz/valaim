@@ -3,6 +3,7 @@
 // not a full UE movement port. rules.razeIntercept.runs (tools/raze-intercept/build-runs.mjs) replace the routes: runs made with the
 // playable Raze's own physics, so the launches, the ult cancel and the rocket's kick backwards are the kit's.
 import {razeTuning as T} from './raze-intercept/tuning.mjs';
+import {ensureRazeAnimClips} from './raze-intercept/anim.mjs';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const len=v=>Math.hypot(v.x,v.y,v.z);
 const norm=v=>{const d=len(v)||1;return{x:v.x/d,y:v.y/d,z:v.z/d}};
@@ -123,6 +124,7 @@ function finish(s,kind,tick,dt,events){if(s.result)return;s.result=kind;s.result
 export const razeHold={x:0,y:3,z:-23.2,deg:1.5,ready:.2,grace:.15,beforeBoom:.3,beforeSeen:.5};
 const offCentre=p=>{const dx=razeHold.x-p.position.x,dz=razeHold.z-p.position.z,yaw=Math.atan2(-dx,-dz)-p.yaw,pitch=Math.atan2(razeHold.y-(p.position.y+1.75),Math.hypot(dx,dz))-p.pitch;return Math.hypot(Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch)*180/Math.PI};
 export function razeBefore({config,player:p,actors,tick,dt,events,spawn}){
+ ensureRazeAnimClips();
  let s=p.razeIntercept;
  const actor=actors.find(a=>a.alive&&a.templateId===config.templateId);
  if(actor&&(!s||s.actorId!==actor.id||s.born!==actor.bornTick||s.redo)){

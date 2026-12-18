@@ -7,7 +7,7 @@
 // Everything is sized from the victim's distance (the card keeps about the size it has in game footage) and depth-tested
 // against the map, so walls in front of the victim still cover it.
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, FramebufferTexture, Group, Mesh, NoBlending, NormalBlending, PlaneGeometry, RepeatWrapping, Scene,
-  ShaderMaterial, SRGBColorSpace, TextureLoader, Vector2, Vector3 } from '/studio/vendor/three.module.js';
+  ShaderMaterial, SRGBColorSpace, TextureLoader, Vector2, Vector3 } from '/local/three.mjs';
 
 export const FINISHER_SECONDS = 5.5;
 const SKIN = /^ayakashi-phantom(-red|-pink|-blue)?$/;
@@ -243,7 +243,21 @@ export function createAyakashiFinisher() {
       try { renderer.autoClear = false; renderer.render(run.overlay, camera); } finally { renderer.autoClear = autoClear; }
     },
     stop,
-    dispose() { stop(); grab?.dispose(); grab = null; }
+    dispose() {
+      stop();
+      grab?.dispose(); grab = null;
+      for (const pending of packs.values()) {
+        Promise.resolve(pending).then(pack => {
+          if (!pack) return;
+          pack.maskGeometry?.dispose();
+          for (const v of Object.values(pack.tex ?? {})) {
+            if (Array.isArray(v)) for (const t of v) t?.dispose();
+            else v?.dispose?.();
+          }
+        }).catch(() => {});
+      }
+      packs.clear();
+    }
   };
 }
 

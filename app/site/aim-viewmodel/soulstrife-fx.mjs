@@ -5,7 +5,7 @@
 //  - Alive: the existing edge-glow (emissive) mask breathes with slow scrolling smoke noise and a gentle pulse, plus a
 //    faint pale rim where that smoke is. Kept dim on purpose (user: "not too shiny, just a bit").
 // Loaded through aim-viewmodel/skin-fx.mjs from the manifest's "skinFx" entry.
-import { RepeatWrapping, LinearFilter, TextureLoader, Color } from '/studio/vendor/three.module.js';
+import { RepeatWrapping, LinearFilter, TextureLoader, Color } from '/local/three.mjs';
 
 export function createSkinFx(gun, spec = {}) {
   const time = { value: 0 }, tint = { value: new Color(...(spec.tint ?? [.78, .86, 1])) };

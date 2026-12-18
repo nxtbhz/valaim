@@ -1,5 +1,5 @@
 import {createReflex} from './device-runtime.mjs';
-import {PlaneGeometry,Mesh,ShaderMaterial,Texture,Vector3,DoubleSide,NormalBlending} from '/studio/vendor/three.module.js';/* mystbloom-ads-v1 */
+import {PlaneGeometry,Mesh,ShaderMaterial,Texture,Vector3,DoubleSide,NormalBlending} from '/local/three.mjs';/* mystbloom-ads-v1 */
 const caches=new Map();/* mystbloom-phantom-v1: stem + chroma textures */
 export function loadOniReflex(stem='oni-reflex',tex=stem,emissive=false,ring=null){const key=stem+'|'+tex;let cache=caches.get(key);if(cache)return cache;cache=(async()=>{
  const base='/aim-viewmodel/',get=async f=>{const r=await fetch(base+f);if(!r.ok)throw Error('Oni sight '+f);return r;};

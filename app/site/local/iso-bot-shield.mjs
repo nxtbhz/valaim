@@ -21,7 +21,7 @@
 //   while fading, Flash (SEQ_E_ShieldGlow_MI capsule x1.3 -> 1.6, 0.1 s), 20 radianite shards after 0.15 s
 //   (50 cm x 250 cm cylinder, 0.2-0.3 s, 1.22/.67/3 -> .08/.04/.42).
 // Material graphs don't export: shading is a fresnel / texture reconstruction from the material-instance values.
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 
 const ROOT = new URL('./iso-shield3p/', import.meta.url);
 const CM = .01, CENTER = .97;                         // capsule centre above the feet (ground at -97 cm)

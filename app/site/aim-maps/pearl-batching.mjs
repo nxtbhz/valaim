@@ -13,9 +13,12 @@ export function pearlRawArrayKey(texture){
  const p=texture.userData?.pearlRawPixels;if(!p)return null;
  return ['pearl-rgba',p.width,p.height,texture.colorSpace,texture.wrapS,texture.wrapT,texture.minFilter,texture.magFilter,texture.anisotropy,texture.premultiplyAlpha?1:0].join('|');
 }
+export function clearPearlRawPixels(root){
+ root?.traverse?.(object=>{if(!object.isMesh)return;for(const material of Array.isArray(object.material)?object.material:[object.material])if(material?.map?.userData?.pearlRawPixels)delete material.map.userData.pearlRawPixels;});
+}
 export function makePearlRawArray(textures){
  const first=textures[0],p=first.userData.pearlRawPixels,stride=p.width*p.height*4,data=new Uint8Array(stride*textures.length);
- textures.forEach((texture,index)=>data.set(texture.userData.pearlRawPixels.data,index*stride));
+ textures.forEach((texture,index)=>{data.set(texture.userData.pearlRawPixels.data,index*stride);delete texture.userData.pearlRawPixels;});
  // DataArrayTexture's storage contract, using the renderer's own Texture/Source
  // classes so this module doesn't load a second copy of the Three.js library.
  const array=new first.constructor();for(const key of ['colorSpace','wrapS','wrapT','minFilter','magFilter','anisotropy','premultiplyAlpha','type','format'])array[key]=first[key];array.source=new first.source.constructor({data,width:p.width,height:p.height,depth:textures.length});

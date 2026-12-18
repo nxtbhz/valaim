@@ -9,7 +9,7 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LinearFilter, Mesh, MeshBasicMaterial,
   RepeatWrapping, ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, Vector3, CanvasTexture,
   PlaneGeometry, ClampToEdgeWrapping, Vector2, Vector4
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 let packPromise = null;
 function loadPack(stem) {

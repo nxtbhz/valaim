@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial } from '/studio/vendor/three.module.js';
+import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial } from '/local/three.mjs';
 import { championsMaterial } from './champions-materials.mjs';
 
 export function createKarambitAura(gun, blob, offset, spec) {

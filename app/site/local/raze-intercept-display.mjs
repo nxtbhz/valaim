@@ -1,4 +1,4 @@
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 import {createRazeVfx} from './raze-vfx.mjs';
 const ROOT='/local/raze-intercept/';
 const decode=(b,C)=>{const a=Uint8Array.from(atob(b),v=>v.charCodeAt(0));return new C(a.buffer)};
@@ -73,6 +73,12 @@ export function createRazeInterceptDisplay(){
    if(head){head.updateWorldMatrix(true,false);v0.setFromMatrixPosition(head.matrixWorld);}
    globalThis.__aimRazeDisplayStats={ready,gun:gun.visible,packs:packs.filter(p=>p.visible).length,rocket:!!s.rocket,vfx:vfx.stats,attempt:s.attempt,t:s.t,phase:s.phase,result:s.result,killTick:s.killTick,fired:s.fired,player:{position:{...snap.player.position},yaw:snap.player.yaw,pitch:snap.player.pitch,recoilYaw:snap.player.recoilYaw||0,recoilPitch:snap.player.recoilPitch||0},head:head?{x:v0.x,y:v0.y,z:v0.z}:null,actorAlive:actor?.alive,nativeModel:!!bones};
   },
-  preload(){if(!loading)load();vfx.preload();},stats:()=>({ready,failed}),dispose(){parent?.remove(group);},
+  preload(){if(!loading)load();vfx.preload();},stats:()=>({ready,failed}),dispose(){
+   reset();parent?.remove(group);parent=null;vfx.dispose?.();
+   if(gun){group.remove(gun);gun.traverse(m=>{if(m.isMesh)m.geometry?.dispose();});gun=null;}
+   for(const p of packs.splice(0)){group.remove(p);p.traverse(m=>{if(m.isMesh)m.geometry?.dispose();});}
+   if(materials){for(const m of Object.values(materials)){m.map?.image?.close?.();m.map?.dispose();m.normalMap?.image?.close?.();m.normalMap?.dispose();m.dispose();}materials=null;}
+   data=null;rig=null;ready=false;loading=false;failed=false;
+  },
  };
 }

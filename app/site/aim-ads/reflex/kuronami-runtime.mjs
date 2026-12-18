@@ -1,5 +1,5 @@
 import {a$ as Color, d6 as MeshStandardMaterial, cN as Texture} from '/_assets/r20261021-1/next/js/BiMsX6Xn.js';
-import {DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry} from '/studio/vendor/three.module.js';
+import {DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry} from '/local/three.mjs';
 import {createReflexDevice, loadReflex} from './device-runtime.mjs';
 
 const assetRoot = '/aim-viewmodel/kuronami-reflex';

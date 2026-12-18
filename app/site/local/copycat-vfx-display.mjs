@@ -4,7 +4,7 @@
 // 6 Raze satchel launch (boost + trail). Systems: copycat-vfx.mjs (VALORANT's own particle data, materials reconstructed).
 // Display only: nothing here touches the simulation. Bots without replay.ms cost one property check per frame.
 import {createCopycatVfx} from './copycat-vfx.mjs';
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 import { createCopycatRazeDisplay } from './copycat-raze-display.mjs'; // copycat-raze-arms-v1: launcher, Blast Packs, rockets
 // copycat-reyna-iso-v1: Reyna's Dismiss (state 8) as enemies see it. 3P_Vampire_E_FX_Inst (Characters/Vampire/S0/VFX/
 // Ability_E): BaseColor .003/0/.052, BaseHighlight .62/0/1.5, BaseHighlightB 2/0/1.36 (power 5), Fresnel_Alpha x.75,
@@ -84,6 +84,11 @@ export function createCopycatVfxDisplay() {
       for (const [id, st] of bots) if (st.seen !== snap.tick) { stopAll(st); ghostOff(st); bots.delete(id); }
       if (any) vfx.update(now, camera);
       if (!seen && !bots.size && !vfx.stats.effects) any = false;
+    },
+    dispose() {
+      for (const st of bots.values()) { stopAll(st); ghostOff(st); }
+      bots.clear(); any = false; parent?.remove(vfx.group); parent = null;
+      vfx.dispose?.(); raze.dispose?.();
     },
   };
 }

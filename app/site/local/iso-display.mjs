@@ -10,7 +10,7 @@
 //    FakeGlow 130-170 cm; colours 0.066/0.036/0.667 (deep blue-violet), 0.70/0.25/1 (violet), 1.25/1.05/3 (hot lavender).
 //  - SEQ_E_ShieldOrbBreak_PS: HotFlare, expanding rims (size x1.35 -> 2.6 over life), SEQ_E_ShieldBreakGlow_TFX.
 //  - GameObject_Sequoia_E_Orb: timer widget 50 x 7 cm, 46 cm below the orb, life 3 s.
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 import { createIsoArena } from './iso-arena.mjs'; // iso-arena-v1: the Kill Contract dimension around the duel
 import { createIsoBotShield } from './iso-bot-shield.mjs'; // iso-bot-shield-v1: Iso's shield on the duel bot
 
@@ -111,8 +111,9 @@ export function createIsoDisplay() {
     }
   }
 
+  let warmKeep = null;
   function warm(renderer, camera) {
-    const keep = makeOrb({ id: 0, x: 0, y: -1e4, z: 0 }); keep.flash.visible = true;
+    const keep = warmKeep = makeOrb({ id: 0, x: 0, y: -1e4, z: 0 }); keep.flash.visible = true;
     if (renderer.compileAsync) { renderer.compileAsync(scene, camera).catch(() => {}); renderer.compileAsync(screenScene, screenCam).catch(() => {}); }
     else { renderer.compile(scene, camera); renderer.compile(screenScene, screenCam); }
     keep.group.visible = false;
@@ -162,7 +163,15 @@ export function createIsoDisplay() {
       } finally { renderer.autoClear = auto; }
     },
     stats: () => ({ ready, failed, orbs: live.size, exits: exits.length }),
-    dispose() { for (const o of live.values()) drop(o); live.clear(); for (const e of exits.splice(0)) drop(e.orb); frameTex?.dispose(); shapesTex?.dispose(); glowTex?.dispose(); },
+    dispose() {
+      for (const o of live.values()) drop(o); live.clear();
+      for (const e of exits.splice(0)) drop(e.orb);
+      if (warmKeep) { drop(warmKeep); warmKeep = null; }
+      frameTex?.image?.close?.(); frameTex?.dispose(); frameTex = null;
+      shapesTex?.image?.close?.(); shapesTex?.dispose(); shapesTex = null;
+      glowTex?.image?.close?.(); glowTex?.dispose(); glowTex = null;
+      ready = false; loading = false; failed = false; warmed = false; state = null;
+    },
   };
 }
 

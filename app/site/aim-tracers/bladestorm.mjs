@@ -1,4 +1,4 @@
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 import swirl from './bladestorm-swirl.mjs';
 
 const capacity = 24;

@@ -2,7 +2,7 @@
 // tools/copycat-vfx/build.cjs) with generic textured sprite / mesh / ribbon families for Neon's and Jett's 3P effects. Raze's
 // own effects keep raze-vfx.mjs. The particle data is the game's; the material graphs are not in the files, so each material
 // family below is a reconstruction from its textures and parameters. Only the first detail level is used.
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 const ROOT = '/local/copycat-vfx/';
 const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer;
 let seed = 1; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -206,7 +206,7 @@ export function createCopycatVfx() {
       const drift = t * t * life * .18, x = a.x + a.v[0] * drift, y = a.y + a.v[1] * drift, z = a.z + a.v[2] * drift; r.pos.setXYZ(i * 2, x + nx / l * w, y + ny / l * w, z + nz / l * w); r.pos.setXYZ(i * 2 + 1, x - nx / l * w, y - ny / l * w, z - nz / l * w);
       const u = a.d / ((em.ribbon.tile || 600) * C); r.uv.setXY(i * 2, u, 0); r.uv.setXY(i * 2 + 1, u, 1); const c = em.col ? ev(em.col, t) : [1, 1, 1], R = c[0], G = c[1], B = c[2]; const al = one(em.alpha, t, null, 1) * (r.o.fade ? r.o.fade(now) : 1); r.col.setXYZW(i * 2, R, G, B, al); r.col.setXYZW(i * 2 + 1, R, G, B, al);
     }
-    r.pos.needsUpdate = r.uv.needsUpdate = r.col.needsUpdate = true; r.g.setDrawRange(0, (n - 1) * 6);
+    for (const a of [r.pos, r.uv, r.col]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 2 * a.itemSize); a.needsUpdate = true; } r.g.setDrawRange(0, (n - 1) * 6);
   }
   const ribbons = name => S ? S[name].filter(e => e.ribbon) : [];
   // ---- events the displays call ----
@@ -223,6 +223,22 @@ export function createCopycatVfx() {
     led(follow, t0, enemy) { const p = follow(); if (p) spawn(enemy ? 'ledEnemy' : 'ledAlly', { pos: p, t0, enemy, follow }); },
     boost(pos, t0, enemy) { spawn('boost', { pos, t0, enemy }); },
     clear() { for (const e of live) for (const st of e.ems || []) for (const p of st.p) if (p.mesh) p.mesh.used = false; live.length = 0; waiting.length = 0; for (const m of pool) { m.used = false; m.o.visible = false; } for (const d of decals) { d.used = false; d.m.visible = false; } for (const t of trails) { t.used = false; t.m.visible = false; t.pts = []; } for (const b of batches.values()) b.mesh.visible = false; },
+    dispose() {
+      api.clear();
+      group.parent?.remove(group);
+      for (const b of batches.values()) { group.remove(b.mesh); b.g.dispose(); b.mesh.material.dispose(); }
+      batches.clear();
+      for (const m of pool) { group.remove(m.o); m.o.material.dispose(); }
+      pool.length = 0;
+      for (const d of decals) { group.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); }
+      decals.length = 0;
+      for (const t of trails) { group.remove(t.m); t.g.dispose(); t.m.material.dispose(); }
+      trails.length = 0;
+      if (meshes) { for (const g of Object.values(meshes)) g.dispose(); meshes = null; }
+      for (const t of Object.values(tex)) { t.image?.close?.(); t.dispose(); }
+      tex = {};
+      S = null; loading = null; failed = false; warm = 0; warmers.length = 0; warmTrail = null;
+    },
     update(now, camera) {
       if (!S || !camera) return; const t0 = performance.now(); if (warm < 8) warmUp(camera); while (waiting.length) waiting.shift()();
       for (const b of batches.values()) b.n = 0; let n = 0;
@@ -232,7 +248,7 @@ export function createCopycatVfx() {
         let guard = 0; while (target - e.t > 1e-4 && guard++ < 24) step(e, Math.min(1 / 60, target - e.t)); if (target - e.t > 0) e.t = target;
         if (e.done && e.t > .3) { live.splice(i, 1); continue; } draw(e, camera); for (const st of e.ems) n += st.p.length;
       }
-      for (const b of batches.values()) { b.g.instanceCount = warm < 8 ? Math.max(1, b.n) : b.n; b.mesh.visible = b.n > 0 || warm < 8; if (b.n) b.pos.needsUpdate = b.size.needsUpdate = b.axis.needsUpdate = b.col.needsUpdate = b.dyn.needsUpdate = b.floor.needsUpdate = true; }
+      for (const b of batches.values()) { b.g.instanceCount = warm < 8 ? Math.max(1, b.n) : b.n; b.mesh.visible = b.n > 0 || warm < 8; if (b.n) for (const a of [b.pos, b.size, b.axis, b.col, b.dyn, b.floor]) { a.clearUpdateRanges(); a.addUpdateRange(0, b.n * a.itemSize); a.needsUpdate = true; } }
       for (const d of decals) if (d.used) { const a = (now - d.t0) / d.life; if (a >= 1 || a < -1) { d.used = false; d.m.visible = false; continue; } d.m.visible = a >= 0; const g = d.grow * (.6 + .4 * Math.min(1, Math.max(0, (now - d.t0) / .09))); d.m.scale.set(g, g, 1); d.m.material.uniforms.age.value = Math.max(0, a); d.m.material.uniforms.col.value.set(...d.col); }
       for (const r of trails) if (r.used) stepTrail(r, now, 0, camera);
       stats.effects = live.length; stats.particles = n; const ms = performance.now() - t0; stats.ms = Math.max(stats.ms * .995, ms);

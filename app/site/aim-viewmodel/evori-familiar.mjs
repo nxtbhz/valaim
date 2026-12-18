@@ -5,7 +5,7 @@
 import {
   Bone, BufferAttribute, BufferGeometry, Group, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh,
   SRGBColorSpace, TextureLoader, Vector3
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 const base = '/aim-viewmodel/';
 let assets = null;

@@ -1,4 +1,4 @@
-import {BufferGeometry,Float32BufferAttribute,Mesh,ShaderMaterial,Vector3,Texture,Vector2,Matrix4,DoubleSide,CustomBlending,OneFactor,OneMinusSrcAlphaFactor,LinearFilter,ClampToEdgeWrapping} from '/studio/vendor/three.module.js';
+import {BufferGeometry,Float32BufferAttribute,Mesh,ShaderMaterial,Vector3,Texture,Vector2,Matrix4,DoubleSide,CustomBlending,OneFactor,OneMinusSrcAlphaFactor,LinearFilter,ClampToEdgeWrapping} from '/local/three.mjs';
 import {createReflex,loadReflex} from './device-runtime.mjs';
 import {loadPrimordiumReflex,createPrimordiumReflex} from './primordium-runtime.mjs';
 import {loadKuronamiReflex,createKuronamiReflex} from './kuronami-runtime.mjs';

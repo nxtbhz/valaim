@@ -1,10 +1,10 @@
 import {createBotVisibility} from '../aim-ui/bot-visibility.mjs';
-import {getMapSections,getMapSectionIndex,applyMapSections,restoreMapSection,mapSectionStateValid,releaseMapSections} from './map-sections.mjs';
+import {prepareMapSections,getMapSections,getMapSectionIndex,applyMapSections,restoreMapSection,mapSectionStateValid,releaseMapSections} from './map-sections.mjs';
 import {createObjectPvs} from './map-object-pvs.mjs';
 export function attachMapSectionVisibility(stage,{proof=createBotVisibility({queryBudget:4,retestFrames:30})}={}){
  const original={setMapVisual:stage.setMapVisual,render:stage.render,dispose:stage.dispose};
  // Opt in with F9: player comparison found smoother motion without this work.
- let currentMap=null,states=[],entries=[],generation=0,cursor=0,ready=false,enabled=false;
+ let currentMap=null,states=[],entries=[],generation=0,cursor=0,ready=false,enabled=false,dirty=false,pvsLoadedFor=null,proofLoadedFor=null,preparingFor=null;
  // tiny-cull-v1 (24 Nov 2026): with Map culling On, single map objects smaller than TINY_PX on screen are skipped too.
  // Size depends on distance and zoom only (not on turning), so it is re-checked after 0.3 m of movement or a zoom change.
  // An object comes back at TINY_BACK_PX, so it does not flicker at the limit. Measured share of map triangles under 5 px: 1-5%.
@@ -39,23 +39,43 @@ export function attachMapSectionVisibility(stage,{proof=createBotVisibility({que
  let stats={hidden:0,sections:0,frustumHidden:0,occlusionHidden:0,indexUploadBytes:0};
  const view=stage.camera.projectionMatrix.clone(),planes=new Float64Array(24),planeLengths=new Float64Array(6);
  function inView(sphere){const {center:c,radius:r}=sphere;for(let i=0;i<24;i+=4)if(planes[i]*c.x+planes[i+1]*c.y+planes[i+2]*c.z+planes[i+3]<-(r+.02)*planeLengths[i>>2])return false;return true;}
- function restore(){for(const state of states)restoreMapSection(state);stats.hidden=0;}
- stage.setMapVisual=function(map){
-  restore();if(currentMap&&map!==currentMap)releaseMapSections(currentMap,states);currentMap=map;
-  const token=++generation;ready=false;original.setMapVisual.call(stage,map);
+ function restore(){if(!dirty){stats.hidden=0;return;}for(const state of states)restoreMapSection(state);stats.hidden=0;dirty=false;}
+ function syncStates(map){
   states=getMapSections(map);entries=states.flatMap(state=>state.sections.map(section=>({...section,state})));
   for(const state of states)state.nextHidden=[];
-  stats={hidden:0,sections:entries.length,frustumHidden:0,occlusionHidden:0,indexUploadBytes:0};tinyStats={parts:0,triangles:0};tinyEye=null;
-  pvsGeneration=-1;pvsStats={parts:0,triangles:0};objectPvs.setMap(map,o=>getMapSectionIndex(o)?.parts??o.userData.alMergedRanges).catch(()=>{});
-  proof.setMap(null);proof.setMap(map).then(()=>{if(token===generation)ready=proof.snapshot().ready}).catch(()=>{});
+  stats={hidden:0,sections:entries.length,frustumHidden:0,occlusionHidden:0,indexUploadBytes:0};
+ }
+ function ensurePrepared(){
+  if(!currentMap||states.length||preparingFor===currentMap)return;
+  const map=currentMap,token=generation;preparingFor=map;
+  prepareMapSections(map).then(()=>{if(token!==generation||currentMap!==map)return;syncStates(map);pvsGeneration=-1;if(enabled){ensureObjectPvs();ensureProof();}}).catch(()=>{});
+ }
+ function ensureObjectPvs(){
+  if(!currentMap||pvsLoadedFor===currentMap)return;
+  pvsLoadedFor=currentMap;pvsGeneration=-1;pvsStats={parts:0,triangles:0};
+  objectPvs.setMap(currentMap,o=>getMapSectionIndex(o)?.parts??o.userData.alMergedRanges).catch(()=>{});
+ }
+ function ensureProof(){
+  if(!currentMap||proofLoadedFor===currentMap)return;
+  const map=currentMap,token=generation;proofLoadedFor=map;ready=false;
+  proof.setMap(null);proof.setMap(map).then(()=>{if(token===generation&&currentMap===map)ready=proof.snapshot().ready}).catch(()=>{});
+ }
+ stage.ensureObjectPvs=ensureObjectPvs;
+ stage.setMapVisual=function(map){
+  restore();if(currentMap&&map!==currentMap)releaseMapSections(currentMap,states);currentMap=map;
+  const token=++generation;ready=false;pvsLoadedFor=null;proofLoadedFor=null;preparingFor=null;original.setMapVisual.call(stage,map);
+  syncStates(map);tinyStats={parts:0,triangles:0};tinyEye=null;
+  pvsGeneration=-1;pvsStats={parts:0,triangles:0};objectPvs.reset?.();proof.setMap(null);
+  if(enabled){ensurePrepared();ensureObjectPvs();ensureProof();}
  };
  stage.render=function(){
+  if(!enabled){if(dirty)restore();return original.render.call(stage);}
   const capture=globalThis.__aimDetailedPerformance,measure=capture?.enabled,started=measure?performance.now():0;
   stats.hidden=0;stats.frustumHidden=0;stats.occlusionHidden=0;stats.indexUploadBytes=0;
   // A shadow refresh needs off-camera casters too. Native shadows are cached;
   // restore full topology for their refresh, then cull only normal camera draws.
   const shadows=stage.renderer.shadowMap,shadowRefresh=shadows.enabled&&(shadows.autoUpdate!==false||shadows.needsUpdate);
-  if(!enabled||shadowRefresh)restore();
+  if(shadowRefresh)restore();
   else{
    stage.updateMapVisibility(stage.camera,false);proof.begin(stage.camera);
    const m=view.multiplyMatrices(stage.camera.projectionMatrix,stage.camera.matrixWorldInverse).elements;
@@ -72,14 +92,14 @@ export function attachMapSectionVisibility(stage,{proof=createBotVisibility({que
    if(tiny)tinyUpdate(stage.camera);
    pvsUpdate(stage.camera);
    for(const state of states){
-    if(state.frameValid)stats.indexUploadBytes+=applyMapSections(state,state.nextHidden.sort((a,b)=>a-b));
+    if(state.frameValid){stats.indexUploadBytes+=applyMapSections(state,state.nextHidden.sort((a,b)=>a-b));if(state.active)dirty=true;}
     else restoreMapSection(state);
    }
   }
   if(measure)capture.measure('mapCullingCpuMs',performance.now()-started);
   return original.render.call(stage);
  };
- stage.mapSectionVisibility={get metrics(){return stats},get enabled(){return enabled},setEnabled(value){restore();enabled=!!value;pvsGeneration=-1;if(!enabled){for(const state of states){state.pvsParts?.fill(0);state.pvsCount=0;state.pvsVersion++;}pvsStats={parts:0,triangles:0};}},setTiny(value){value=!!value;if(value===tiny)return;tiny=value;restore();tinyClear();},snapshot:()=>({...proof.snapshot(),...stats,ready,enabled,tiny,tinyHidden:tinyStats.parts,tinyTriangles:tinyStats.triangles,objectPvs:{ready:objectPvs.ready,cellFound:objectPvs.cellFound,hiddenParts:pvsStats.parts,hiddenTriangles:pvsStats.triangles}})};
- stage.dispose=function(){restore();generation++;proof.setMap(null);if(currentMap)releaseMapSections(currentMap,states);states=[];entries=[];return original.dispose.call(stage)};
+ stage.mapSectionVisibility={get metrics(){return stats},get enabled(){return enabled},setEnabled(value){const next=!!value;if(next===enabled)return;restore();enabled=next;pvsGeneration=-1;if(enabled){ensurePrepared();ensureObjectPvs();ensureProof();}else{for(const state of states){state.pvsParts?.fill(0);state.pvsCount=0;state.pvsVersion++;}pvsStats={parts:0,triangles:0};}},setTiny(value){value=!!value;if(value===tiny)return;tiny=value;restore();tinyClear();},snapshot:()=>({...proof.snapshot(),...stats,ready,enabled,tiny,tinyHidden:tinyStats.parts,tinyTriangles:tinyStats.triangles,objectPvs:{ready:objectPvs.ready,cellFound:objectPvs.cellFound,hiddenParts:pvsStats.parts,hiddenTriangles:pvsStats.triangles}})};
+ stage.dispose=function(){restore();generation++;pvsLoadedFor=null;proofLoadedFor=null;preparingFor=null;proof.setMap(null);if(currentMap)releaseMapSections(currentMap,states);states=[];entries=[];return original.dispose.call(stage)};
  return stage;
 }

@@ -17,7 +17,7 @@
 //  YellowThreads   SEQ_X_Threads_PS: SEQ_X_WindingWire_01_SM x1.45, SEQ_X_StarlightFlow_MAT additive (thread textures)
 //  Waves           SEQ_X_Waves_PS: Wave_2 (2/s, 10 s, size .9-.7 x life .5 -> 2, height 0 -> 1) and Wave_3 (2.5/s, 6 s,
 //                  size 1.2 x life .7 -> 1), random turn, SEQ_X_Waves_MAT (tile_20 + blurred tile)
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 
 const ROOT = new URL('./iso-arena/', import.meta.url);
 const R = (d) => d * Math.PI / 180;

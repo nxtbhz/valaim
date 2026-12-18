@@ -2,16 +2,33 @@
 // The same sampler feeds the drawn body (CnrSARj_.js wo) and the hitboxes (pose-sampler.mjs), so they always agree.
 // state (actor.razeAnim, plain, new object every tick): { l:[[clip,time,weight],...], u:[[clip,time],[clip,time],weightOfSecond], f:[time,weight]|null, p:pitch }
 //  l  lower body mix, u  upper body from -> to, f  full-body jump fire, p  aim pitch (rad, up +)
-import { LB, UB, SLOT_BONE, PARENTS, BIND_T, BIND_Q, clips } from './anim-clips.mjs';
+let pack = null, packLoad = null;
+let LB = null, UB = null, SLOT_BONE = null, PARENTS = null, clips = null;
+let ALL = null, bindT = null, bindQ = null, SLOT = null, ORDER = null;
 const i16 = b => { const s = atob(b), u = Uint8Array.from(s, c => c.charCodeAt(0)); return new Int16Array(u.buffer); };
 const cache = new Map();
+function initPack(m) {
+  pack = m;
+  ({ LB, UB, SLOT_BONE, PARENTS, clips } = m);
+  ALL = SLOT_BONE.map((_, i) => i);
+  const aT = i16(m.BIND_T); bindT = new Float32Array(aT.length); for (let i = 0; i < aT.length; i++) bindT[i] = aT[i];
+  const aQ = i16(m.BIND_Q); bindQ = new Float32Array(aQ.length); for (let i = 0; i < aQ.length; i++) bindQ[i] = aQ[i] / 32767;
+  SLOT = new Int16Array(PARENTS.length).fill(-1); SLOT_BONE.forEach((b, s) => { SLOT[b] = s; });
+  ORDER = []; const put = i => { if (ORDER.includes(i)) return; if (PARENTS[i] >= 0) put(PARENTS[i]); ORDER.push(i); }; PARENTS.forEach((_, i) => put(i));
+  return m;
+}
+export function ensureRazeAnimClips() {
+  if (pack) return Promise.resolve(pack);
+  return packLoad ??= import('./anim-clips.mjs').then(initPack).catch(e => { packLoad = null; console.warn('Raze anim clips:', e); return null; });
+}
+export const razeAnimClipsReady = () => pack !== null;
 function load(key) {
   let c = cache.get(key); if (c) return c;
-  const r = clips[key], slots = r.layer === 'L' ? LB : r.layer === 'U' ? UB : SLOT_BONE.map((_, i) => i);
+  const r = clips[key], slots = r.layer === 'L' ? LB : r.layer === 'U' ? UB : ALL;
   const f = (b, k) => { const a = i16(b), o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] / k; return o; };
   c = { ...r, slots, t: f(r.t, 100), q: f(r.q, 32767), bt: f(r.base.t, 100), bq: f(r.base.q, 32767) }; cache.set(key, c); return c;
 }
-export const razeClipDuration = key => clips[key].duration;
+export const razeClipDuration = key => { if (!pack) { ensureRazeAnimClips(); return 1; } return clips[key].duration; };
 const ST = new Float32Array(88 * 3), SQ = new Float32Array(88 * 4), AT = new Float32Array(88 * 3), AQ = new Float32Array(88 * 4), BT = new Float32Array(88 * 3), BQ = new Float32Array(88 * 4);
 // One clip into T/Q (88 slots; only its layer's slots are written).
 function sample(key, time, T, Q) {
@@ -37,7 +54,6 @@ function blend(T, Q, t, q, slots, w) {
   if (w <= 0) return;
   for (const s of slots) { for (let k = 0; k < 3; k++) T[s * 3 + k] += (t[s * 3 + k] - T[s * 3 + k]) * w; mix(Q, s * 4, q, s * 4, w, Q, s * 4); }
 }
-const ALL = SLOT_BONE.map((_, i) => i);
 // Aim pitch: the launcher aim set's N / S poses against its base, as local rotations on the upper body.
 const D = new Float32Array(4);
 function aim(Q, pitch) {
@@ -55,6 +71,7 @@ function aim(Q, pitch) {
 }
 // Full local pose (88 animated slots) of a state. dt shifts every clip time (the renderer draws between ticks).
 export function razeLocalPose(state, T, Q, dt = 0) {
+  if (!pack) { ensureRazeAnimClips(); return false; }
   let sum = 0;
   for (const [key, time, w] of state.l) { if (w <= 0) continue; sum += w; if (sum === w) sample(key, time + dt, T, Q); else { sample(key, time + dt, ST, SQ); blend(T, Q, ST, SQ, LB, w / sum); } }
   const [a, b, w] = state.u;
@@ -62,17 +79,15 @@ export function razeLocalPose(state, T, Q, dt = 0) {
   if (b && w > 0) { sample(b[0], b[1] + dt, AT, AQ); blend(T, Q, AT, AQ, UB, w); }
   if (state.p) aim(Q, state.p * (state.f ? 1 - state.f[1] : 1));
   if (state.f && state.f[1] > 0) { sample('f.fire', state.f[0] + dt, BT, BQ); blend(T, Q, BT, BQ, ALL, state.f[1]); }
+  return true;
 }
 // Forward kinematics for the whole 117-bone skeleton in actor space (feet at 0, facing +Z), metres. out: 117 x 12 (3x4 row-major).
-const bindT = (() => { const a = i16(BIND_T), o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i]; return o; })();
-const bindQ = (() => { const a = i16(BIND_Q), o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] / 32767; return o; })();
-const SLOT = new Int16Array(PARENTS.length).fill(-1); SLOT_BONE.forEach((b, s) => { SLOT[b] = s; });
-const ORDER = (() => { const o = [], put = i => { if (o.includes(i)) return; if (PARENTS[i] >= 0) put(PARENTS[i]); o.push(i); }; PARENTS.forEach((_, i) => put(i)); return o; })();
 const GROUND = .02;
 // stage: rotate -90 about Y after -90 about X, scale (.01, -.01, .01)
 const STAGE = (() => { const h = Math.SQRT1_2, y = [0, -h, 0, h], x = [-h, 0, 0, h], q = [y[3] * x[0] + y[0] * x[3] + y[1] * x[2] - y[2] * x[1], y[3] * x[1] - y[0] * x[2] + y[1] * x[3] + y[2] * x[0], y[3] * x[2] + y[0] * x[1] - y[1] * x[0] + y[2] * x[3], y[3] * x[3] - y[0] * x[0] - y[1] * x[1] - y[2] * x[2]]; const m = mat(q[0], q[1], q[2], q[3], 0, GROUND, 0), S = [.01, -.01, .01]; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m[r * 4 + c] *= S[c]; return m; })();
 function mat(x, y, z, w, tx, ty, tz) { const l = 1 / (Math.hypot(x, y, z, w) || 1); x *= l; y *= l; z *= l; w *= l; return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), tx, 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), ty, 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), tz]; }
 export function razeSkeleton(T, Q, out) {
+  if (!pack) { ensureRazeAnimClips(); return null; }
   for (const i of ORDER) {
     const s = SLOT[i], A = s < 0 ? bindT : T, B = s < 0 ? bindQ : Q, a = (s < 0 ? i : s) * 3, b = (s < 0 ? i : s) * 4;
     const m = mat(B[b], B[b + 1], B[b + 2], B[b + 3], A[a], A[a + 1], A[a + 2]), p = PARENTS[i] < 0 ? STAGE : out, o = PARENTS[i] < 0 ? 0 : PARENTS[i] * 12, d = i * 12;

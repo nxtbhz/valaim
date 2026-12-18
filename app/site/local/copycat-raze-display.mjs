@@ -4,7 +4,7 @@
 //  - Blast Packs from the run's events (replay.rzEv at replay.rzT): thrown along the throw's own arc (17.5 m/s2, the game's
 //    toss gravity), stuck where yours stuck, gone at the blast; blinking light once armed; the blast effect.
 //  - Her rockets: the sim's projectile (actor.ccRocket) with the native trail / cast / blast effects (raze-vfx.mjs).
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 import { createRazeVfx } from './raze-vfx.mjs';
 const ROOT = '/local/raze-intercept/', GRAV = 25 * .7, ARM = 1.5;
 const decode = (b, C) => { const a = Uint8Array.from(atob(b), (v) => v.charCodeAt(0)); return new C(a.buffer); };
@@ -60,8 +60,19 @@ export function createCopycatRazeDisplay() {
     let best = 1.2, m = null; scene.traverse((o) => { if (!o.isSkinnedMesh || !o.visible) return; o.updateWorldMatrix(true, false); wp.setFromMatrixPosition(o.matrixWorld); const d = Math.hypot(wp.x - pos.x, wp.z - pos.z); if (d < best) { best = d; m = o; } });
     if (!m) return null; st.mesh = m; st.hand = m.skeleton.bones.find((x) => x.name === 'R_WeaponPoint') ?? m.skeleton.bones[55] ?? null; return st.hand;
   }
-  const drop = (st) => { for (const o of [st.gun, ...st.packs.values()]) if (o) group.remove(o); st.packs.clear(); st.gun = null; st.token++; };
+  const drop = (st) => { for (const o of [st.gun, ...st.packs.values()]) if (o) { group.remove(o); o.traverse(m => { if (m.isMesh) m.geometry?.dispose(); }); } st.packs.clear(); st.gun = null; st.token++; };
   return {
+    dispose() {
+      for (const st of bots.values()) drop(st);
+      bots.clear();
+      parent?.remove(group); parent = null;
+      vfx.dispose?.();
+      if (materials) {
+        for (const m of Object.values(materials)) { m.map?.image?.close?.(); m.map?.dispose(); m.normalMap?.image?.close?.(); m.normalMap?.dispose(); m.dispose(); }
+        materials = null;
+      }
+      data = null; rigData = null; ready = false; loading = false; failed = false;
+    },
     update(snap, scene, prev, alpha, camera) {
       if (!snap || !scene) { if (bots.size) { for (const st of bots.values()) drop(st); bots.clear(); vfx.clear(); } return; }
       let any = false; knifeUsed = 0; smokeUsed = 0;

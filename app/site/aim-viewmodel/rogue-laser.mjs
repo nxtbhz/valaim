@@ -7,7 +7,7 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, Group, Mesh,
   MeshBasicMaterial, ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 const beamShader = {
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,

@@ -1,4 +1,4 @@
-import {TextureLoader,RepeatWrapping,LinearFilter,NoColorSpace} from '/studio/vendor/three.module.js';
+import {TextureLoader,RepeatWrapping,LinearFilter,NoColorSpace} from '/local/three.mjs';
 // Shared per-renderer-instance maps: the exported Jett masks, decoded once.
 export function createJettSmokeSurface(){
  const loader=new TextureLoader(),textures=['puff','wind'].map(name=>{

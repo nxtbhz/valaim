@@ -14,7 +14,7 @@
 //  - Ability_E/Vampire_E_Active_Screen: screen shell tinted (1, 0, .5) x3 at alpha .8 -> a magenta vignette while
 //    Dismiss lasts. Devour gets a faint edge tint (Q Hud).
 // The noise is procedural (the scrolling noise textures came from other agents' folders and were not exported).
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 
 const ROOT = new URL('./reyna-fx/', import.meta.url);
 const ORB_RADIUS = .229;              // Vampire_Orb mesh radius at size 1 (m)
@@ -209,8 +209,9 @@ export function createReynaDisplay() {
 
   // One hidden orb is kept (never disposed) so its shader programs stay cached; compileAsync where available so
   // the compile does not stall a frame.
+  let warmKeep = null;
   function warm(renderer, camera) {
-    const keep = makeOrb({ id: 0, x: 0, y: -1e4, z: 0 });
+    const keep = warmKeep = makeOrb({ id: 0, x: 0, y: -1e4, z: 0 });
     keep.group.traverse(m => { m.visible = true; });
     beam.visible = beamGlow.visible = true;
     const both = () => { keep.group.visible = false; beam.visible = beamGlow.visible = false; };
@@ -315,6 +316,14 @@ export function createReynaDisplay() {
       } finally { renderer.autoClear = autoClear; }
     },
     stats: () => ({ ready, failed, orbs: live.size, exits: exits.length, beam: beam.visible }),
-    dispose() { for (const o of live.values()) dropOrb(o); live.clear(); for (const e of exits.splice(0)) dropOrb(e.orb); flareTex?.dispose(); },
+    dispose() {
+      for (const o of live.values()) dropOrb(o); live.clear();
+      for (const e of exits.splice(0)) dropOrb(e.orb);
+      if (warmKeep) { dropOrb(warmKeep); warmKeep = null; }
+      flareTex?.image?.close?.(); flareTex?.dispose(); flareTex = null;
+      orbGeo?.dispose(); orbGeo = null;
+      discGeo?.dispose(); discGeo = null;
+      ready = false; this.loading = false; failed = false; warmed = false; state = null;
+    },
   };
 }

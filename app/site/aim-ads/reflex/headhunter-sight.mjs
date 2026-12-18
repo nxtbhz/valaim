@@ -1,5 +1,5 @@
 // Headhunter's ADS sight, drawn from the data in headhunter-sight/sight.json. Lives in view space, centred on screen.
-import {BufferAttribute,BufferGeometry,Group,Mesh,ShaderMaterial,TextureLoader,AdditiveBlending,NormalBlending,DoubleSide,Vector3} from '/studio/vendor/three.module.js';
+import {BufferAttribute,BufferGeometry,Group,Mesh,ShaderMaterial,TextureLoader,AdditiveBlending,NormalBlending,DoubleSide,Vector3} from '/local/three.mjs';
 
 const BASE='/aim-ads/reflex/headhunter-sight/';
 const DISTANCE=.35;

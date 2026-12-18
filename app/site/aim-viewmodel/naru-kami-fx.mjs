@@ -6,7 +6,7 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial,
   RepeatWrapping, ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, Vector3
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 let packPromise = null;
 const loadPack = stem => packPromise ??= Promise.all([

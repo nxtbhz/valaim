@@ -5,7 +5,7 @@
 // adds light, so one pass gives both dark smoke and glow.
 import {
   CustomBlending, DoubleSide, OneFactor, OneMinusSrcAlphaFactor, RepeatWrapping, ShaderMaterial, TextureLoader, Vector2, Vector3, Vector4
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 const vertexShader = `varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;

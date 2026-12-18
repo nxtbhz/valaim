@@ -5,7 +5,8 @@ import {anchors} from './hit-anchors.mjs';
 const LT=new Float32Array(88*3),LQ=new Float32Array(88*4),BONES=new Float32Array(117*12),LAST=new Float32Array(anchors.length*7);let lastState=null;
 function live(state,out){
  if(state!==lastState){
-  razeLocalPose(state,LT,LQ);razeSkeleton(LT,LQ,BONES);lastState=state;
+  if(!razeLocalPose(state,LT,LQ)||!razeSkeleton(LT,LQ,BONES))return false;
+  lastState=state;
   for(let i=0;i<anchors.length;i++){
    const a=anchors[i],b=a.bone*12,m=BONES,c=a.c,k=a.k,o=i*7,r=new Array(9);
    for(let y=0;y<3;y++){LAST[o+y]=m[b+y*4]*c[0]+m[b+y*4+1]*c[1]+m[b+y*4+2]*c[2]+m[b+y*4+3];for(let x=0;x<3;x++)r[y*3+x]=m[b+y*4]*k[x]+m[b+y*4+1]*k[3+x]+m[b+y*4+2]*k[6+x];}

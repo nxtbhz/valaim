@@ -1,7 +1,7 @@
 // studio-hold-dot-v1 (2 Dec 2026): draws the Studio "Hold dot" like Counter Raze Ult's: a filled dot whose edge is
 // exactly the allowed angle, red while you must hold, green for a moment once the drill starts.
 // Also tells the round timer to wait (globalThis.__aimHoldDotWait, read in OkAdunfX.js next to timerPaused).
-import * as T from '/studio/vendor/three.module.js';
+import * as T from '/local/three.mjs';
 
 export function createHoldDotDisplay() {
   const mat = new T.MeshBasicMaterial({ transparent: true, opacity: .85, depthTest: false, depthWrite: false, side: T.DoubleSide, toneMapped: false });

@@ -2,7 +2,7 @@ import {
   BackSide, BufferAttribute, BufferGeometry, Color, DataTexture,
   EquirectangularReflectionMapping, FloatType, LinearFilter, LinearSRGBColorSpace,
   Mesh, MeshBasicMaterial, RepeatWrapping, RGBAFormat
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 export function isSigilSkin(id) {
   return /^vct-2026-sigil-(standard|purple-red|pacific|americas|green)(-mvp)?$/.test(id) ||

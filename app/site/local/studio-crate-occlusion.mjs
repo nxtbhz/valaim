@@ -1,5 +1,5 @@
 // Geometry-aware contact occlusion for authored Studio box parts, including raised/rotated pieces.
-import {Vector3,Vector4} from '/studio/vendor/three.module.js';
+import {Vector3,Vector4} from '/local/three.mjs';
 export const CRATE_AO_LIMIT=128;
 const contexts=new WeakMap(),boundsCache=new WeakMap();
 export function crateAOUniforms(material){return material.userData.crateAOUniforms ||= {crateAOCount:{value:0},crateAOBoxes:{value:Array.from({length:CRATE_AO_LIMIT},()=>new Vector4())},crateAOAxes:{value:Array.from({length:CRATE_AO_LIMIT},()=>new Vector4())},crateAOStrength:{value:1}};}

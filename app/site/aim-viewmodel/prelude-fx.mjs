@@ -4,7 +4,7 @@
 // Solarstride middle beam; plus soft glows in the two round rings (below). Firing brightens it for a moment. (Lightning, turbine ring and strip glow tried and removed.)
 // Also: gun + magazine materials skip the game's ACES tone mapping (it crushed the dark body to black).
 // Position in the gun Root frame (cm; X side, Y up, Z forward), from the valofy GLB: slot open at up ~10.2, fwd ~30-66.
-import { AdditiveBlending, Color, DoubleSide, LinearFilter, Mesh, PlaneGeometry, RepeatWrapping, ShaderMaterial, TextureLoader } from '/studio/vendor/three.module.js';
+import { AdditiveBlending, Color, DoubleSide, LinearFilter, Mesh, PlaneGeometry, RepeatWrapping, ShaderMaterial, TextureLoader } from '/local/three.mjs';
 
 const vertex = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const fragment = `uniform sampler2D noiseMap; uniform float time, heat, gain; uniform vec3 color; varying vec2 vUv;

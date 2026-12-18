@@ -79,7 +79,7 @@ function flush(force=false){
 async function initialize(message){
  globalThis.__aimWorkerThread=true;
  detailedCapture.configure(message.performanceEnabled===true,packet=>send({type:'performance',packet},[packet.frames.buffer]));
- globalThis.__aimPrepareMapSections=prepareMapSections;
+ globalThis.__aimPrepareMapSections=map=>viewport?.mapSectionVisibility?.enabled?prepareMapSections(map):map;
  // Round timeline samples move to the page (results screen) without being copied.
  globalThis.__aimTimelineSink=(data,buffers)=>send({type:'timeline',data},buffers);
  if(typeof globalThis.requestAnimationFrame!=='function')throw Error('Worker display frame callbacks are unavailable in this runtime');
@@ -206,7 +206,7 @@ addEventListener('message',({data:message})=>{
  if(message.type==='settings'){if(settings)for(const[key,value]of Object.entries(message.values))if(settings[key]){if(['renderScale','renderResolution','aspectRatio','renderEveryNthFrame','frameMode','maxFps','lowLatency','shadows','viewModel','tracers','flashLook'].includes(key))detailedCapture.event('settings-change',{[key]:value});settings[key].current=value;}return;}
  if(message.type==='recording-speed'){recordingClock.setRate(message.rate);return;}
  if(message.type==='preferences'){if(dom){for(const[key,value]of Object.entries(message.storage))dom.storage.set(key,value);Object.assign(globalThis,message.globals);weaponAudioFrames.preferencesChanged();}return;}
- if(message.type==='event'){if(message.event==='storage'&&message.data?.key==='al-display-settings-v1')applyDisplaySettings();
+ if(message.type==='event'){if(message.event==='storage'&&message.data?.key==='al-display-settings-v1')applyDisplaySettings();if(message.event==='storage'&&message.data?.key==='al-exp-gpu-backpressure'&&viewport&&core)viewport.setMaxFramesInFlight?.(core.eT(dom.storage));
   /* shared-mouse-v1: movement written before this event is read first; mouse-retime-v1: a press (or losing the
      pointer lock) applies all of it so a shot uses the latest aim, other events only read it */
   const edge=message.event==='mousedown'||message.event==='keydown'||message.event==='wheel';
@@ -224,7 +224,7 @@ addEventListener('message',({data:message})=>{
  }
  if(message.type==='mouse-retime'){drainMouse(undefined,'flush');mouseRetime=message.enabled!==false;detailedCapture.event?.('mouse-retime',{enabled:mouseRetime});return;}
  if(message.type==='presentation'){detailedCapture.event('pacing',{paced:message.paced});globalThis.__aimPacedWant=message.paced;globalThis.__aimWorkerScheduler?.setPaced(message.paced);return;}
- if(message.type==='map-visibility'){detailedCapture.event('map-culling',{enabled:message.enabled});/* tiny-cull-v1 (24 Nov 2026): the Settings switch and F9 send only mode, so enabled was undefined and turned instance culling OFF whenever Map culling was On. Instance culling now stays on unless enabled is sent explicitly. */if(message.enabled!==undefined)viewport?.mapInstanceVisibility?.setEnabled(message.enabled);/* aim-map-culling-ab: mode chunks | ranges (Corrode, Haven; elsewhere chunks) | off */{const mode=message.mode??(message.enabled?'chunks':'off'),ranges=mode==='ranges'&&!!viewport?.corrodeRangeVisibility?.possible;viewport?.mapSectionVisibility.setEnabled(mode!=='off'&&!ranges);viewport?.corrodeRangeVisibility?.setEnabled(mode!=='off');/* tiny-cull-v1: Map culling On also skips map objects smaller than a few pixels on screen */viewport?.mapSectionVisibility.setTiny?.(mode!=='off');viewport?.mapInstanceVisibility?.setTiny?.(mode!=='off');detailedCapture.event('map-culling-mode',{mode,ranges});}return;}
+ if(message.type==='map-visibility'){detailedCapture.event('map-culling',{enabled:message.enabled});/* tiny-cull-v1 (24 Nov 2026): the Settings switch and F9 send only mode, so enabled was undefined and turned instance culling OFF whenever Map culling was On. Instance culling now stays on unless enabled is sent explicitly. */if(message.enabled!==undefined)viewport?.mapInstanceVisibility?.setEnabled(message.enabled);/* aim-map-culling-ab: mode chunks | ranges (Corrode, Haven only; elsewhere keep map-section-visibility off where it hurts FPS) | off */{const mode=message.mode??(message.enabled?'chunks':'off'),ranges=mode==='ranges'&&!!viewport?.corrodeRangeVisibility?.possible,chunks=mode==='chunks';viewport?.mapSectionVisibility.setEnabled(chunks);viewport?.corrodeRangeVisibility?.setEnabled(mode!=='off'&&ranges);if(ranges)viewport?.ensureObjectPvs?.();/* tiny-cull-v1: Map culling On also skips map objects smaller than a few pixels on screen */viewport?.mapSectionVisibility.setTiny?.(chunks);viewport?.mapInstanceVisibility?.setTiny?.(mode!=='off');detailedCapture.event('map-culling-mode',{mode,ranges});}return;}
  if(message.type==='resize'){dom?.resize(message.size);return;}
  if(message.type==='fx-ack')dom?.ackFX(message.id);
 });

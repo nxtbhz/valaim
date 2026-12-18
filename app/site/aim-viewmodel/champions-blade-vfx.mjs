@@ -1,4 +1,4 @@
-import {BufferGeometry,Float32BufferAttribute,Mesh,ShaderMaterial,AdditiveBlending,DoubleSide,Vector3} from '/studio/vendor/three.module.js';
+import {BufferGeometry,Float32BufferAttribute,Mesh,ShaderMaterial,AdditiveBlending,DoubleSide,Vector3} from '/local/three.mjs';
 
 // Deliberately small reconstruction of the exported Champions laser motif.
 // Existing material passes, 12 turbine rays and a close-fitting contour glow.

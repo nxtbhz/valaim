@@ -11,7 +11,7 @@ import {
   CanvasTexture, ClampToEdgeWrapping, CustomBlending, DataTexture, DoubleSide, Group, LinearFilter, Mesh, NoColorSpace,
   OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, RepeatWrapping, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector2, Vector3, Vector4,
   DepthTexture, MeshBasicMaterial, Scene, SkinnedMesh, WebGLRenderTarget
-} from '/studio/vendor/three.module.js';
+} from '/local/three.mjs';
 
 const DT = 1 / 60, WARMUP = 2, MAX_STEPS = 900;
 

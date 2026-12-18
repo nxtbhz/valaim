@@ -1,7 +1,8 @@
 // Shared, world-projected crate theme for Studio previews and compiled gameplay blocks.
-import {CanvasTexture,RepeatWrapping,LinearFilter,LinearMipmapLinearFilter} from '/studio/vendor/three.module.js';
+import {CanvasTexture,RepeatWrapping,LinearFilter,LinearMipmapLinearFilter} from '/local/three.mjs';
 import {crateAOUniforms,crateAOShader} from './studio-crate-occlusion.mjs';
 const labels=new Map();
+export function disposeCrateSurface(){for(const t of labels.values())t.dispose();labels.clear();}
 function labelTexture(wall){const key=wall?'wall':'crate';if(labels.has(key))return labels.get(key);const canvas=document.createElement('canvas');canvas.width=canvas.height=512;const ctx=canvas.getContext('2d');ctx.fillStyle='#000';ctx.fillRect(0,0,512,512);ctx.fillStyle='#fff';ctx.textBaseline='top';ctx.font='bold 18px Arial';ctx.fillText(wall?'WALL':'CRATE',12,436);ctx.fillRect(12,457,wall?70:58,1);ctx.font='bold 26px Arial';ctx.fillText(wall?'128×128':'64×64',12,462);const texture=new CanvasTexture(canvas);texture.wrapS=texture.wrapT=RepeatWrapping;texture.minFilter=LinearMipmapLinearFilter;texture.magFilter=LinearFilter;texture.anisotropy=16;texture.name='Studio '+key+' measurement label';labels.set(key,texture);return texture;}
 export function applyCrateSurface(material,spec){const floor=spec.crateFloor===true,wall=spec.crateWall===true;
  material.userData.studioCrateSurface=true;crateAOUniforms(material);

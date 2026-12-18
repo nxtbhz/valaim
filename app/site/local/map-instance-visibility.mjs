@@ -46,18 +46,24 @@ export function prepareMapInstances(map){
   if(!reuse){owned.__aimInstanceMatrix=matrix;if(color)owned.__aimInstanceColor=color;}
   const bounds=new Float64Array(object.count*4),transform=object.matrixWorld.clone(),sphere=g.boundingSphere.clone();
   let finite=true;for(let i=0;i<object.count;i++){object.getMatrixAt(i,transform);transform.premultiply(object.matrixWorld);const e=transform.elements;if(e[3]!==0||e[7]!==0||e[11]!==0||e[15]!==1){finite=false;break;}sphere.copy(g.boundingSphere).applyMatrix4(transform);const radius=g.boundingSphere.radius*sphereScale(e)+.03;if(![sphere.center.x,sphere.center.y,sphere.center.z,radius].every(Number.isFinite)){finite=false;break;}bounds.set([sphere.center.x,sphere.center.y,sphere.center.z,radius],i*4);}if(!finite){geometry.attributes=owned;geometry.index=null;geometry.dispose();continue;}
-  const ancestors=[];for(let p=object;p;p=p.parent)ancestors.push({node:p,position:p.position.clone(),quaternion:p.quaternion.clone(),scale:p.scale.clone(),matrix:Float64Array.from(p.matrix.elements)});
-  states.push({object,source:g,geometry,material:m,materialVersion:m.version,compile:m.onBeforeCompile,attributes,versions:attributes.map(([,a])=>attributeVersion(a)),groups:g.groups.map(g=>({...g})),index:g.index,indexVersion:g.index?.version,count:object.count,matrix:object.instanceMatrix,matrixVersion:object.instanceMatrix.version,color:object.instanceColor,colorVersion:object.instanceColor?.version,world:Float64Array.from(object.matrixWorld.elements),ancestors,drawStart:g.drawRange.start,drawCount:g.drawRange.count,bounds,streams,owned,selected:new Int32Array(object.count).fill(-1),selectedCount:object.count,epoch:-1,warmed:!!reuse,keys,mapName:map.name});
+  const ancestors=[];for(let p=object;p;p=p.parent)ancestors.push({node:p,px:p.position.x,py:p.position.y,pz:p.position.z,qx:p.quaternion.x,qy:p.quaternion.y,qz:p.quaternion.z,qw:p.quaternion.w,sx:p.scale.x,sy:p.scale.y,sz:p.scale.z,matrix:Float64Array.from(p.matrix.elements)});
+  const objProto=Object.getPrototypeOf(object),matProto=Object.getPrototypeOf(m);
+  states.push({object,source:g,geometry,material:m,materialVersion:m.version,compile:m.onBeforeCompile,protoBefore:objProto.onBeforeRender,protoAfter:objProto.onAfterRender,matProtoBefore:matProto.onBeforeRender,attrKeys:attributes.map(([k])=>k),attrVals:attributes.map(([,a])=>a),attrBuffers:attributes.map(([,a])=>a.isInterleavedBufferAttribute?a.data:a),versions:attributes.map(([,a])=>attributeVersion(a)),groups:g.groups.map(g=>({...g})),index:g.index,indexVersion:g.index?.version,count:object.count,matrix:object.instanceMatrix,matrixVersion:object.instanceMatrix.version,color:object.instanceColor,colorVersion:object.instanceColor?.version,world:Float64Array.from(object.matrixWorld.elements),ancestors,drawStart:g.drawRange.start,drawCount:g.drawRange.count,bounds,streams,owned,selected:new Int32Array(object.count).fill(-1),selectedCount:object.count,epoch:-1,warmed:!!reuse,keys,mapName:map.name});
  }
  return states;
 }
 export function instanceStateValid(s){
  const o=s.object,g=o.geometry,m=o.material;
- if(g!==s.source||m!==s.material||o.matrixAutoUpdate||o.matrixWorldNeedsUpdate||m.version!==s.materialVersion||m.onBeforeCompile!==s.compile||m.transparent||m.displacementMap||m.transmission>0||!defaultHook(o,'onBeforeRender')||!defaultHook(o,'onAfterRender')||!defaultHook(m,'onBeforeRender')||o.count!==s.count||o.instanceMatrix!==s.matrix||s.matrix.version!==s.matrixVersion||o.instanceColor!==s.color||s.color?.version!==s.colorVersion||g.index!==s.index||g.index?.version!==s.indexVersion||g.drawRange.start!==s.drawStart||g.drawRange.count!==s.drawCount||o.morphTexture||g.morphAttributes.position?.length||g.morphAttributes.normal?.length||g.morphAttributes.color?.length)return false;
- let node=o;for(const a of s.ancestors){if(node!==a.node||!node.position.equals(a.position)||!node.quaternion.equals(a.quaternion)||!node.scale.equals(a.scale))return false;for(let i=0;i<16;i++)if(node.matrix.elements[i]!==a.matrix[i])return false;node=node.parent;}if(node)return false;
- if(g.groups.length!==s.groups.length)return false;for(let i=0;i<s.groups.length;i++){const a=g.groups[i],b=s.groups[i];if(a.start!==b.start||a.count!==b.count||a.materialIndex!==b.materialIndex)return false;}
- let keys=0;for(const key in g.attributes){const expected=s.attributes[keys++];if(!expected||key!==expected[0]||g.attributes[key]!==expected[1]||attributeVersion(expected[1])!==s.versions[keys-1])return false;}if(keys!==s.attributes.length)return false;
- for(let i=0;i<16;i++)if(o.matrixWorld.elements[i]!==s.world[i])return false;
+ if(g!==s.source||m!==s.material||o.matrixAutoUpdate||o.matrixWorldNeedsUpdate||m.version!==s.materialVersion||m.onBeforeCompile!==s.compile||m.transparent||m.displacementMap||m.transmission>0||o.onBeforeRender!==s.protoBefore||o.onAfterRender!==s.protoAfter||m.onBeforeRender!==s.matProtoBefore||o.count!==s.count||o.instanceMatrix!==s.matrix||s.matrix.version!==s.matrixVersion||o.instanceColor!==s.color||(s.color&&s.color.version!==s.colorVersion)||g.index!==s.index||(s.index&&s.index.version!==s.indexVersion)||g.drawRange.start!==s.drawStart||g.drawRange.count!==s.drawCount||o.morphTexture||g.morphAttributes.position?.length||g.morphAttributes.normal?.length||g.morphAttributes.color?.length)return false;
+ let node=o;const anc=s.ancestors;
+ for(let j=0;j<anc.length;j++){const a=anc[j];if(node!==a.node)return false;const np=node.position,nq=node.quaternion,ns=node.scale,ne=node.matrix.elements,am=a.matrix;if(np.x!==a.px||np.y!==a.py||np.z!==a.pz||nq.x!==a.qx||nq.y!==a.qy||nq.z!==a.qz||nq.w!==a.qw||ns.x!==a.sx||ns.y!==a.sy||ns.z!==a.sz)return false;for(let i=0;i<16;i++)if(ne[i]!==am[i])return false;node=node.parent;}
+ if(node)return false;
+ const gs=g.groups,sg=s.groups;if(gs.length!==sg.length)return false;
+ for(let i=0;i<sg.length;i++){const a=gs[i],b=sg[i];if(a.start!==b.start||a.count!==b.count||a.materialIndex!==b.materialIndex)return false;}
+ const ga=g.attributes,ak=s.attrKeys,av=s.attrVals,ab=s.attrBuffers,vers=s.versions;
+ for(let i=0;i<ak.length;i++)if(ga[ak[i]]!==av[i]||ab[i].version!==vers[i])return false;
+ const we=o.matrixWorld.elements,sw=s.world;
+ for(let i=0;i<16;i++)if(we[i]!==sw[i])return false;
  return true;
 }
 // tiny-cull-v1 (24 Nov 2026): tiny = {x,y,z,scale} skips instances under TINY_PX on screen (back at TINY_BACK_PX, no flicker).
@@ -87,28 +93,30 @@ export function releaseMapInstances(states,keep=false){for(const s of states){
  disposeSpare({geometry:s.geometry,owned:s.owned});
 }}
 export function releaseSpareMapInstances(){for(const e of spare.values())disposeSpare(e);spare.clear();}
+export function releaseSpareMapInstancesFor(id){const name='map:'+id;for(const [g,e]of spare)if(e.mapName===name){disposeSpare(e);spare.delete(g);}}
 export function attachMapInstanceVisibility(stage){
  const original={setMapVisual:stage.setMapVisual,render:stage.render,prewarm:stage.prewarm,dispose:stage.dispose};
- const view=stage.camera.projectionMatrix.clone(),last=new Float64Array(16),planes=new Float64Array(24),lengths=new Float64Array(6);let states=[],enabled=true,tiny=false,epoch=0,depth=0;const passes=[];
+ const view=stage.camera.projectionMatrix.clone(),last=new Float64Array(16),planes=new Float64Array(24),lengths=new Float64Array(6);let states=[],enabled=true,tiny=false,epoch=0,depth=0,warmedCount=0;const passes=[];
  const stats={enabled:true,tiny:false,batches:0,hiddenInstances:0,tinyInstances:0,pvsInstances:0,candidateSkippedTriangles:0},eye={x:0,y:0,z:0,scale:0};let pvsGeneration=-1;
- stage.setMapVisual=function(map){releaseMapInstances(states,true);states=[];const result=original.setMapVisual.call(stage,map);states=prepareMapInstances(map);stats.batches=states.length;return result;};
+ stage.setMapVisual=function(map){releaseMapInstances(states,true);states=[];warmedCount=0;const result=original.setMapVisual.call(stage,map);states=prepareMapInstances(map);warmedCount=states.reduce((n,s)=>n+(s.warmed?1:0),0);stats.batches=states.length;return result;};
  stage.prewarm=async function(...args){
   // Keep source buffers ready for F9/shadow/mutation fallback as well. One 16px
   // draw additionally primes the compact buffers; no additional camera tour.
   const result=await original.prewarm.apply(stage,args),valid=typeof args[0]==='function'?args[0]:()=>true,renderer=stage.renderer;
-  if(renderer.shadowMap.enabled||!valid())return result;
-  const applied=[],target=renderer.getRenderTarget(),viewport=renderer.getViewport({copy(v){this.x=v.x;this.y=v.y;this.z=v.z;this.w=v.w;return this;}}),scissor=renderer.getScissorTest();
+  if(!valid()||!states.length)return result;
+  const applied=[],target=renderer.getRenderTarget(),viewport=renderer.getViewport({copy(v){this.x=v.x;this.y=v.y;this.z=v.z;this.w=v.w;return this;}}),scissor=renderer.getScissorTest(),shadowEnabled=renderer.shadowMap.enabled;
   try{
-   for(const s of states)if(instanceStateValid(s)){install(s,true);applied.push(s);}if(!applied.length)return result;
+   for(const s of states)if(!s.warmed&&instanceStateValid(s)){install(s,true);applied.push(s);}if(!applied.length)return result;
+   renderer.shadowMap.enabled=false;
    renderer.setRenderTarget(null);renderer.setScissorTest(false);renderer.setViewport(0,0,16,16);
-   drawPreparedSceneResources(renderer,stage.scene,stage.camera,valid);for(const s of applied)s.warmed=true;
+   drawPreparedSceneResources(renderer,stage.scene,stage.camera,valid);for(const s of applied){s.warmed=true;warmedCount++;}
    return result;
-  }finally{for(const s of applied)restore(s);renderer.setRenderTarget(target);renderer.setViewport(viewport.x,viewport.y,viewport.z,viewport.w);renderer.setScissorTest(scissor);}
+  }finally{renderer.shadowMap.enabled=shadowEnabled;for(const s of applied)restore(s);renderer.setRenderTarget(target);renderer.setViewport(viewport.x,viewport.y,viewport.z,viewport.w);renderer.setScissorTest(scissor);}
  };
  stage.render=function(){
-  const capture=globalThis.__aimDetailedPerformance,measuring=capture?.enabled,started=measuring?performance.now():0;
   const shadow=stage.renderer.shadowMap;stats.hiddenInstances=stats.tinyInstances=stats.pvsInstances=stats.candidateSkippedTriangles=0;
-  if(!enabled||stage.scene?.overrideMaterial||stage.renderer.xr?.isPresenting||stage.camera.reversedDepth||stage.camera.coordinateSystem!==undefined&&stage.camera.coordinateSystem!==2000||shadow.enabled&&(shadow.autoUpdate!==false||shadow.needsUpdate))return original.render.call(stage);
+  if(!enabled||!states.length||!warmedCount||stage.scene?.overrideMaterial||stage.renderer.xr?.isPresenting||stage.camera.reversedDepth||stage.camera.coordinateSystem!==undefined&&stage.camera.coordinateSystem!==2000||shadow.enabled&&(shadow.autoUpdate!==false||shadow.needsUpdate))return original.render.call(stage);
+  const capture=globalThis.__aimDetailedPerformance,measuring=capture?.enabled,started=measuring?performance.now():0;
   stage.camera.updateMatrixWorld();view.multiplyMatrices(stage.camera.projectionMatrix,stage.camera.matrixWorldInverse);const e=view.elements;let changed=false;
   for(let i=0;i<16;i++)if(last[i]!==e[i]){changed=true;break;}if(changed){last.set(e);epoch++;}
   if(tiny){const w=stage.camera.matrixWorld.elements;eye.x=w[12];eye.y=w[13];eye.z=w[14];eye.scale=(stage.renderer.getContext().drawingBufferHeight||1080)*stage.camera.projectionMatrix.elements[5];}

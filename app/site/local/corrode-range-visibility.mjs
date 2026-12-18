@@ -58,6 +58,7 @@ export function attachCorrodeRangeVisibility(stage){
     stage.updateMapVisibility(stage.camera,false);copyRangeFrustum(stage.camera,view,planes,lengths);
     cameraState.set(stage.camera.matrixWorld.elements);cameraState.set(stage.camera.projectionMatrix.elements,16);let changed=false;for(let i=0;i<16;i++)if(lastView[i]!==view.elements[i]){changed=true;break;}if(changed){epoch++;lastView.set(view.elements);}
     // object-pvs-v1: the range method (Map culling On, default on Haven / Corrode) also skips parts the per-object PVS hides
+    stage.ensureObjectPvs?.();
     const pvs=stage.objectPvs;if(pvs){const w=stage.camera.matrixWorld.elements;pvs.update(w[12],w[13],w[14]);if(pvs.generation!==pvsGeneration){pvsGeneration=pvs.generation;epoch++;for(const s of states){if(!s.pvsFlags)s.pvsFlags=new Uint8Array(s.partStarts.length);s.pvsUse=pvs.flags(s.object,s.pvsFlags).hidden>0;}}}
     for(const s of states){if(!s.object.visible||!rangeStateValid(s))continue;if(s.epoch!==epoch){selectCorrodeRanges(s,planes,lengths,stage.camera);s.epoch=epoch;}else s.enabled=s.hiddenParts>0;stats.hiddenParts+=s.hiddenParts;stats.candidateSkippedTriangles+=(s.index.count-s.selectedIndices)/3;if(s.enabled)stats.candidateRanges+=s.count;}
     renderer.__aimCorrodeRangesActive=true;
